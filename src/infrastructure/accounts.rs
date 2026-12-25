@@ -2,7 +2,7 @@
 //! key set, proof verification and issuance, introspection and account lookups.
 //!
 //! Every call goes through `silicon-accounts-client`, except proof refresh:
-//! version 0.9.0 cannot attach an `Idempotency-Key` to `POST /v1/proofs/refresh`,
+//! version 0.9.1 cannot attach an `Idempotency-Key` to `POST /v1/proofs/refresh`,
 //! and a retried refresh must return the same rotated tokens, so that one call is
 //! made directly with Waveform's app credentials.
 

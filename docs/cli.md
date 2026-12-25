@@ -90,7 +90,7 @@ waveform accounts --json
 ```json
 {"app_id":"waveform","accounts_url":"https://accounts.teamofsilicons.com",
  "api_url":"https://backend.waveform.teamofsilicons.com","docs_url":"https://docs.waveform.teamofsilicons.com",
- "version":"0.7.0","proof_scopes":["waveform.tts","waveform.stt"],
+ "version":"0.7.1","proof_scopes":["waveform.tts","waveform.stt"],
  "sign_in":{"carbon":"waveform login","silicon":"silicon-accounts login --app waveform -q | waveform login --slt-stdin",
  "short_lived_token":"silicon-accounts login --app waveform -q"}}
 ```
