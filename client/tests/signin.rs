@@ -11,7 +11,7 @@ use std::{
 };
 use wiremock::{
     Mock, MockServer, Request, ResponseTemplate,
-    matchers::{body_string_contains, method, path},
+    matchers::{body_string_contains, header, method, path},
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -304,6 +304,7 @@ async fn revoke_posts_the_refresh_token_with_the_client_id() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v1/oauth/revoke"))
+        .and(header("x-accounts-telemetry", "off"))
         .and(body_string_contains("token=sar_bye"))
         .and(body_string_contains("token_type_hint=refresh_token"))
         .and(body_string_contains("client_id=waveform"))

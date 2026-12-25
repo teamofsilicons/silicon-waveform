@@ -17,7 +17,7 @@ serde_json="1.0"
 thiserror="2.0"
 url="2.5"
 secrecy="0.10"
-silicon-accounts-client = "0.4.0"
+silicon-accounts-client = "0.9.0"
 uuid={version="1",features=["v4"]}
 tokio={version="1.53",features=["time"]}
 [dev-dependencies]
