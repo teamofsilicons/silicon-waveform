@@ -21,5 +21,6 @@ ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/waveform-browser-sessions
 CacheDirectory=waveform-web
+IPAddressDeny=169.254.169.254/32 fd00:ec2::254/128
 [Install]
 WantedBy=multi-user.target

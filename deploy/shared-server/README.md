@@ -7,6 +7,7 @@ other products; only Waveform's part is here. Changing these files changes nothi
 | --- | --- | --- |
 | `Caddyfile` | Two blocks inside `/etc/caddy/Caddyfile` | Sends each web address to its program |
 | `waveform-accounts.service` | `/etc/systemd/system/waveform-accounts.service` | Starts, restarts and limits the API |
+| `waveform-accounts.service.d/90-shared-host.conf` | `/etc/systemd/system/waveform-accounts.service.d/90-shared-host.conf` | Adds the network rule below to the API |
 | `waveform-web.service` | `/etc/systemd/system/waveform-web.service` | Starts, restarts and limits the website |
 
 ## Web addresses
@@ -28,6 +29,9 @@ other products; only Waveform's part is here. Changing these files changes nothi
 | Memory limit | 768 MB | 384 MB |
 | Task limit | 256 | Not set in the file |
 | Can write to | `/var/lib/waveform-accounts` | `/var/lib/waveform-browser-sessions` and its cache folder |
+
+Neither program can reach the server's internal metadata service. `IPAddressDeny` blocks its two addresses, which are the
+standard ones Amazon uses on every server.
 
 `current` is a link to a folder in `/opt/waveform-accounts/releases/` named after the commit that was built.
 
@@ -107,7 +111,4 @@ SESSION_SECRET
 
 ## Left out
 
-- A network rule on both programs that blocks the server's internal metadata service. On the server it is a line in
-  `waveform-web.service` and a small extra file, `waveform-accounts.service.d/90-shared-host.conf`. Its addresses are
-  not copied here, so set the rule again on a new server.
 - The database certificate, and every other product's settings.
