@@ -367,7 +367,7 @@ async fn late_completion_wins_when_it_precedes_reclaim_in_the_lock_queue()
             digest,
             canonical_request_id,
             completing_lease_id,
-            Duration::from_millis(50),
+            Duration::from_secs(60),
         ))
         .await?;
     assert!(matches!(first, IdempotencyDecision::Acquired { .. }));
@@ -380,7 +380,18 @@ async fn late_completion_wins_when_it_precedes_reclaim_in_the_lock_queue()
             first_line: "hello".into(),
         })
         .await?;
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Expire the lease in the database rather than by sleeping past a short one:
+    // starting the job needs a live lease, which a slow machine could outlast.
+    for statement in [
+        "UPDATE waveform_idempotency_records SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE request_id = $1",
+        "UPDATE waveform_jobs SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1",
+    ] {
+        let expired = sqlx::query(statement)
+            .bind(canonical_request_id.as_uuid())
+            .execute(&pool)
+            .await?;
+        assert_eq!(expired.rows_affected(), 1);
+    }
 
     let mut blocker = pool.begin().await?;
     sqlx::query(
