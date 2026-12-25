@@ -1,8 +1,8 @@
 # Standalone Waveform on AWS
 
-This deployment uses one `t4g.small` ARM64 EC2 instance in `us-east-1`, a fixed
+This deployment uses one `t4g.micro` ARM64 EC2 instance in `us-east-1`, a fixed
 Elastic IP, and direct Caddy HTTPS. It has no load balancer, target group,
-autoscaling group, or public database port. The server has 2 vCPUs, 2 GiB RAM,
+autoscaling group, or public database port. The server has 2 vCPUs, 1 GiB RAM,
 32 GiB encrypted gp3 storage, and 2 GiB swap. AWS Systems Manager provides
 administration; SSH is not exposed.
 

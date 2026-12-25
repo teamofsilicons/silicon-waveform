@@ -15,15 +15,16 @@
       "Type": "String"
     },
     "AmiId": {
-      "Type": "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>",
-      "Default": "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"
+      "Type": "AWS::EC2::Image::Id",
+      "Default": "ami-07987a01dcdb011ef"
     },
     "InstanceType": {
       "Type": "String",
-      "Default": "t4g.small",
+      "Default": "t4g.micro",
       "AllowedValues": [
         "t4g.small",
-        "t4g.medium"
+        "t4g.medium",
+        "t4g.micro"
       ]
     }
   },
@@ -192,6 +193,46 @@
                 }
               ]
             }
+          },
+          {
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecr:BatchGetImage",
+                    "ecr:GetDownloadUrlForLayer",
+                    "ecr:BatchCheckLayerAvailability"
+                  ],
+                  "Resource": "arn:aws:ecr:us-east-1:234951665042:repository/interface-web"
+                }
+              ]
+            },
+            "PolicyName": "InterfaceImageRead"
+          },
+          {
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "secretsmanager:GetSecretValue",
+                  "Resource": "arn:aws:secretsmanager:us-east-1:234951665042:secret:silicon-waveform/accounts-production/runtime-ays6Fw"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": "arn:aws:s3:::silicon-hook-standalone-artifacts-lxpfsbc0jpuk/parallel-accounts-20261010/waveform/*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:PutObject",
+                  "Resource": "arn:aws:s3:::silicon-hook-standalone-artifacts-lxpfsbc0jpuk/parallel-accounts-20261010/waveform/backups/*"
+                }
+              ]
+            },
+            "PolicyName": "AccountsParallelRuntime20261010"
           }
         ]
       }
