@@ -2,7 +2,7 @@
 //! key set, proof verification and issuance, introspection and account lookups.
 //!
 //! Every call goes through `silicon-accounts-client`, except proof refresh:
-//! version 0.4.0 cannot attach an `Idempotency-Key` to `POST /v1/proofs/refresh`,
+//! version 0.9.1 cannot attach an `Idempotency-Key` to `POST /v1/proofs/refresh`,
 //! and a retried refresh must return the same rotated tokens, so that one call is
 //! made directly with Waveform's app credentials.
 
@@ -25,6 +25,9 @@ use crate::{
 };
 
 const USER_AGENT: &str = concat!("silicon-waveform/", env!("CARGO_PKG_VERSION"));
+/// Sent as `off` on the call Waveform makes itself, as `silicon-accounts-client` does on every
+/// call: Waveform records no telemetry and asks Silicon Accounts to record none.
+const TELEMETRY_HEADER: &str = "X-Accounts-Telemetry";
 /// Keys are re-read at least this often even when every `kid` is known.
 const JWKS_MAX_AGE: Duration = Duration::from_secs(3_600);
 /// An unknown `kid` triggers at most one refetch per this interval.
@@ -148,8 +151,6 @@ impl AccountsGateway {
             .timeout(settings.timeout)
             .connect_timeout(settings.timeout.min(Duration::from_secs(5)))
             .user_agent(USER_AGENT)
-            // Waveform records no telemetry and asks Silicon Accounts to record none for its calls.
-            .telemetry(false)
             .max_retries(1)
             .build()
             .map_err(|_| "could not construct the Silicon Accounts client")?;
@@ -440,7 +441,7 @@ impl AccountsGateway {
             .post(url)
             .basic_auth(&self.app_id, Some(self.app_secret.expose_secret()))
             .header("idempotency-key", idempotency_key)
-            .header(silicon_accounts_client::TELEMETRY_HEADER, "off")
+            .header(TELEMETRY_HEADER, "off")
             .json(&serde_json::json!({
                 "proof_refresh_token": refresh_token,
                 "access_ttl_seconds": 1_800,

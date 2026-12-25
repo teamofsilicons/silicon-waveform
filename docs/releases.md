@@ -34,11 +34,11 @@ To package one build on your own machine:
 
 ```sh
 cargo build --release --locked --manifest-path cli/Cargo.toml
-scripts/package-apps.sh 0.7.0 macos-aarch64 cli/target/release/waveform
+scripts/package-apps.sh 0.7.1 macos-aarch64 cli/target/release/waveform
 ```
 
 It needs Python 3.9+ and `silicon-apps` 0.2 (`cargo install --locked silicon-apps-cli --version 0.2.0`), writes
-`dist/apps/waveform-0.7.0-macos-aarch64.tar.gz` and its `.sha256`, and refuses a binary that is not native for the
+`dist/apps/waveform-0.7.1-macos-aarch64.tar.gz` and its `.sha256`, and refuses a binary that is not native for the
 target, a dynamically linked Linux binary, or one that answers the three commands wrongly. A binary this machine
 cannot run is packed with a note: the Silicon Apps validation worker for its target runs the commands at upload.
 
@@ -49,12 +49,12 @@ Silicon Apps validates uploads on its Linux workers today (`linux-x86_64`, `linu
 (a release's packages cannot change afterwards, so those targets join a later release).
 
 ```sh
-silicon-apps upload waveform --target linux-x86_64 waveform-0.7.0-linux-x86_64.tar.gz
-silicon-apps upload waveform --target linux-aarch64 waveform-0.7.0-linux-aarch64.tar.gz
+silicon-apps upload waveform --target linux-x86_64 waveform-0.7.1-linux-x86_64.tar.gz
+silicon-apps upload waveform --target linux-aarch64 waveform-0.7.1-linux-aarch64.tar.gz
 silicon-apps packages waveform
-silicon-apps release waveform --version 0.7.0 --package <linux-x86_64 package id> --package <linux-aarch64 package id>
+silicon-apps release waveform --version 0.7.1 --package <linux-x86_64 package id> --package <linux-aarch64 package id>
 silicon-apps install 'waveform>dev'          # check the development release on a Linux machine
-silicon-apps promote waveform <development release id> --version 0.7.0
+silicon-apps promote waveform <development release id> --version 0.7.1
 ```
 
 Then publish the Rust crates, the client first (Cargo resolves the CLI's client dependency from crates.io):
@@ -74,6 +74,16 @@ Build the native bundle with the **Build native backend bundle** workflow and de
 [`deploy/native`](../deploy/native/README.md): `upgrade.py` for a release, `install-frontend.py` for the website's
 image. The 0.6.0 release moves to Silicon Accounts once, with `accounts_cutover.py`, in the order the
 [cutover runbook](migration/cutover.md) gives.
+
+## 0.7.1: the newer Silicon Accounts client
+
+The service, client and CLI are 0.7.1; the API stays `/api/v1` with contract 2.0.0, and signing in works as before.
+
+- **Dependencies.** `silicon-accounts-client` moves from 0.4.0 to 0.9.1. That clears three security warnings in the
+  packages Waveform is built from: RUSTSEC-2026-0620 (`curve25519-dalek`), RUSTSEC-2026-0387 (`crypto-bigint`) and
+  RUSTSEC-2023-0071 (`rsa`).
+- **Access tokens** without a sign-in id (`fid`) or a membership id (`mid`), such as OpenID Connect ID tokens, are now
+  refused as invalid. Access tokens from Silicon Accounts carry both.
 
 ## 0.7.0: no telemetry
 

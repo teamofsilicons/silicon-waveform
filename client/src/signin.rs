@@ -27,6 +27,10 @@ use url::Url;
 use crate::types::{Account, AccountRef};
 use crate::{APP_ID, CARBON_SIGN_IN, SILICON_SIGN_IN, SLT_MINT_COMMAND};
 
+/// Sent as `off` on the calls made here directly, as `silicon-accounts-client` does on every
+/// call: Waveform records no telemetry and asks Silicon Accounts to record none.
+const TELEMETRY_HEADER: &str = "X-Accounts-Telemetry";
+
 fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -534,8 +538,6 @@ impl SignIn {
         let accounts = AccountsClient::builder()
             .base_url(accounts_url)
             .user_agent(user_agent.clone())
-            // Waveform records no telemetry and asks Silicon Accounts to record none for its calls.
-            .telemetry(false)
             .build()
             .map_err(|error| SignInError::Configuration {
                 message: error.message(),
@@ -813,7 +815,7 @@ impl SignIn {
                 .http
                 .post(url.clone())
                 .header(reqwest::header::ACCEPT, "application/json")
-                .header(silicon_accounts_client::TELEMETRY_HEADER, "off")
+                .header(TELEMETRY_HEADER, "off")
                 .form(form)
                 .send()
                 .await

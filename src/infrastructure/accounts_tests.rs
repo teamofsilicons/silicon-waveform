@@ -29,10 +29,17 @@ async fn access_tokens_are_verified_locally_with_exact_failures() -> TestResult 
     wrong_issuer["iss"] = json!("https://accounts.attacker.test");
     let mut expired = accounts.claims("zQo", "carbon", "c:ada");
     expired["exp"] = json!(time::OffsetDateTime::now_utc().unix_timestamp() - 3_600);
+    // Access tokens always name their sign-in and membership; an ID token names neither.
+    let mut without_sign_in = accounts.claims("zQo", "carbon", "c:ada");
+    without_sign_in["fid"] = json!(null);
+    let mut without_membership = accounts.claims("zQo", "carbon", "c:ada");
+    without_membership["mid"] = json!(null);
     for (claims, failure) in [
         (wrong_audience, AuthFailure::WrongAudience),
         (wrong_issuer, AuthFailure::WrongIssuer),
         (expired, AuthFailure::TokenExpired),
+        (without_sign_in, AuthFailure::InvalidToken),
+        (without_membership, AuthFailure::InvalidToken),
     ] {
         assert_eq!(
             gateway
@@ -131,6 +138,7 @@ async fn proof_refresh_is_idempotent_and_classifies_refusals() -> TestResult {
     Mock::given(method("POST"))
         .and(path("/v1/proofs/refresh"))
         .and(header("idempotency-key", "refresh-key-1"))
+        .and(header("x-accounts-telemetry", "off"))
         .respond_with(ResponseTemplate::new(200).set_body_json(issued_proof("sap_new", "sapr_new")))
         .mount(&accounts.server)
         .await;
