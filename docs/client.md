@@ -141,3 +141,7 @@ remain supported.
 `provider_options` map. Top-level `byok: Option<ByokCapabilities>` reports saved
 and per-request support plus credential precedence. Older servers may omit this
 metadata; optional fields remain `None` and the options map remains empty.
+
+## Reusable OBO speech
+
+An application can use `client.with_obo_token("ting", access_token)?` to replace its ordinary bearer with a reusable approved IAM graph token. Waveform verifies the endpoint on every call. The helper sends `X-App-ID` and `X-IAM-OBO-Access-Token`, preserves the selected testing environment, and sends no ordinary bearer. Never pass ATA credentials to this helper.

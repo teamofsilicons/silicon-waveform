@@ -1,9 +1,8 @@
-//! Exact-manifest operations authorized by a fresh IAM on-behalf-of proof.
+//! Delegated operations authorized by a reusable IAM OBO access token.
 //!
-//! Prepare a manifest first, mint a proof for its method, path, SHA-256 digest,
-//! endpoint ID and empty metadata, then send that same immutable manifest.
-//! This module neither mints proofs nor retries them. It sends no bearer token
-//! and performs no package maintenance before or after delegated operations.
+//! Each receiver verifies the selected endpoint and live authority online.
+//! Immutable manifests retain logical idempotency and content integrity; their
+//! digest is not a per-request IAM signature. No actor bearer is forwarded.
 
 use std::{fmt, marker::PhantomData};
 
@@ -43,11 +42,11 @@ pub const TRASH_ENTRY_ENDPOINT_ID: &str = "briefcase.entries.trash";
 /// Exact IAM request-binding path for recoverable deletion.
 pub const TRASH_ENTRY_PATH: &str = "/api/v1/obo/entries/trash";
 
-/// An opaque, single-use IAM proof supplied by the calling application.
-///
-/// Deliberately neither `Clone` nor serializable. Each SDK operation consumes
-/// its proof, even on an uncertain result. A retry needs a newly minted proof;
-/// the manifest and its logical mutation UUID can remain unchanged.
+/// A reusable IAM OBO access token supplied by the calling application.
+/// The historical type name is retained for source compatibility. Receivers
+/// accept only the current token class; a clone may authorize another request
+/// within the approved graph while its live authority remains valid.
+#[derive(Clone)]
 pub struct OboProof(SecretString);
 
 impl OboProof {
@@ -99,7 +98,7 @@ pub trait DelegatedOperation: sealed::Operation + Serialize {
 /// Immutable exact bytes to hash before minting an IAM proof, then transmit.
 ///
 /// Prepared manifests can be cloned or retained for logical retries, but
-/// proofs cannot. Changing the input DTO later cannot change these bytes.
+/// tokens may be reused while valid. Changing the DTO cannot change these bytes.
 #[derive(Clone)]
 pub struct DelegatedManifest<T: DelegatedOperation> {
     bytes: Vec<u8>,
@@ -323,7 +322,7 @@ impl sealed::Operation for DelegatedTrashEntry {
 }
 
 impl Client {
-    /// Creates a folder using a fresh proof for the prepared manifest.
+    /// Creates a folder using current endpoint authority for the prepared manifest.
     ///
     /// # Errors
     ///
@@ -339,7 +338,7 @@ impl Client {
             .await
     }
 
-    /// Lists one page using a fresh proof for every bound filter and cursor.
+    /// Lists one page using the endpoint or shared-chain access token.
     ///
     /// # Errors
     ///
@@ -405,7 +404,7 @@ impl Client {
             .anonymous_request(Method::POST, url)
             .header("x-org-id", self.organization())
             .header("x-app-id", application.as_str())
-            .header("x-iam-obo-access-proof", proof.into_header()?)
+            .header("x-iam-obo-access-token", proof.into_header()?)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(manifest.bytes.clone()))
     }
@@ -442,6 +441,10 @@ pub struct DelegatedLinkAccess {
     pub entry_id: Uuid,
     /// Desired explicit link setting.
     pub enabled: bool,
+    /// With `enabled`, makes this an expiring link that ends after 1 to 43,200
+    /// minutes. Part of the exact body the IAM proof binds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_minutes: Option<u32>,
 }
 impl sealed::Operation for DelegatedLinkAccess {
     fn validate(&self) -> Result<()> {

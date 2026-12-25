@@ -1,0 +1,32 @@
+{
+  "repository": "https://github.com/teamofsilicons/silicon-briefcase",
+  "commit": "183c10af4911e9e1ce7edc7deabf938ff5c52e91",
+  "version": "2.1.0",
+  "dirty": true,
+  "note": "Official local working-tree source snapshot for the October 2026 OBO redesign. Every src file matches the official upstream workspace byte for byte. Cargo manifest retains standalone normalization. This snapshot is not a published release; use the coordinated registry release when available.",
+  "source_sha256": {
+    "src/api/access.rs": "88a9b7a93486eaa94cbd4377cc9b7d16b2c8b042dc1772383cc6dc9905de3f1a",
+    "src/api/content.rs": "a7ef268188f366615c5dcbff9017ce575f59bdf3ed36ab2da3950194a0aa6ab3",
+    "src/api/delegated/uploads.rs": "603ef331b94529f64d872449d78df25d543d5e9b710938d992be19f5924f757e",
+    "src/api/delegated.rs": "c174a9b7c70c80d3bc5603a0d7e773ade7d581916fad10fd563cfbb734cbc0e3",
+    "src/api/entries.rs": "c4168924f59952606528a1f87551e51409527097e7bdcc5509373bb58bc4ad68",
+    "src/api/environments.rs": "1e38fb29e93349bd92abdc1407d90771710063a6ceb8f8508bd944c4620dd928",
+    "src/api/login.rs": "e72bdfbb0664fdc1daa5caaca04eb46a9697f87786a5273b79d411515b0854db",
+    "src/api/mod.rs": "411d56d975a82d03e2e979ba7e95b733d1c1c1264edfd752110f2d1e86c9f17d",
+    "src/api/organization.rs": "a0945d9f9353c5d91d613860b659a0b9a471efc6d79e9e2f83a778762bd3d402",
+    "src/api/reports.rs": "58852fb3dcb273d4cc231f31dc6cfa4b17566ed662568eda18c5181474c3b2d9",
+    "src/api/sharing.rs": "2812f86cd14782d139f90b61ebcdd976b44f77c2eb716eaffd483b052f3a03aa",
+    "src/client.rs": "007150707e093d96a06afdc597cb8cb847b721f62935e1850de55e60c40621c4",
+    "src/config.rs": "bb2531c648099f344c4aead2bb1c2f355507ee9d1bd7b1ef4b1abf36df7c64ff",
+    "src/contract.rs": "09137a2c40ec2cbfd5196ef63d095741d5ec582f15ec4ccd4f67bf55a4ff8ff7",
+    "src/daemon.rs": "4635a5b2693415cc2a15134c299358058a773dd00df32f6cfc514e6fad9dcac7",
+    "src/error.rs": "90f8204743637575b296d403a5dedf72c34dc9777704cacc077aa36a517a22fa",
+    "src/honeycomb.rs": "0e558e6fb1b8eccfcdb60e648dde1049b882ae4631e18c525a7a6c7e176cad9e",
+    "src/lib.rs": "859632fa839227e380a2197d56bc314adb2cf8febe13ebb9bf691693cf32a5ca",
+    "src/media.rs": "bb3bd49f4889fbaa0282f44f3e9d1d2a5645374401412fe5691ab677d6327f5f",
+    "src/models.rs": "50e434ac2ef5a22229461a12e6a01e7d98bd0122c5ca948307f993169782b3b0",
+    "src/requests.rs": "be1a6a27f356d771e414a6fbbca3bf19aa18e90e7ea22e6faf2cbc0a9c203164",
+    "src/telemetry.rs": "0e8ee90a1811cedc59da7ccccf3252e864061b179d19f57b286a3acfc4eb3660",
+    "src/update.rs": "7c3da2fce957bd9a68d68199c280d22d454321151a548f7e3da743b4b6e258c1"
+  }
+}
