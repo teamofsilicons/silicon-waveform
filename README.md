@@ -1,5 +1,7 @@
 # Silicon Waveform
 
+Last updated: 2026-12-26
+
 Silicon Waveform is the speech service for Carbons and Silicons. It provides one synchronous, provider-neutral API for
 text-to-speech and speech-to-text, applies explicit TTS and automatic STT fallback chains, and stores generated MP3s in
 the requesting account's Briefcase files. Waveform signs everyone in with
@@ -27,6 +29,21 @@ The product contract lives in [`UNDERSTANDING.md`](./UNDERSTANDING.md) (Carbon-o
 and [`openapi.yaml`](./openapi.yaml). Implementation choices are recorded in the append-only
 [`decisions.md`](./decisions.md); the move to Silicon Accounts and Silicon Apps is in [`docs/migration/`](docs/migration/),
 and records of earlier releases are in [`docs/history/`](docs/history/).
+
+## Find your way around
+
+| Folder | What it is |
+| --- | --- |
+| [`src/`](src/README.md) | The backend, `waveform-api` |
+| [`web/`](web/README.md) | The website |
+| [`cli/`](cli/src/README.md) | The `waveform` command |
+| [`client/`](client/src/README.md) | The Rust client, which the command is built on |
+| [`docs/`](docs/README.md), [`docs-site/`](docs-site/README.md) | The guides, and the site that shows them |
+| [`deploy/`](deploy/README.md) | Files for the servers |
+| `migrations/`, `tests/` | The backend's database changes and its database tests |
+| `scripts/`, `packaging/` | Local set-up, checks and release packages |
+
+When you change code in a folder, update its README and its "Last updated" date.
 
 ## Website development
 
@@ -141,6 +158,7 @@ cargo deny check
 
 - The CLI ships through Silicon Apps: `scripts/package-apps.sh` builds one `apps.yaml` archive per target, and the
   release workflow builds all six. See [releases](docs/releases.md).
-- The service runs natively on the Waveform host: [`deploy/native`](deploy/native/README.md). The one-time move to
-  Silicon Accounts is the [cutover runbook](docs/migration/cutover.md).
+- The service runs on a server shared with other products: [`deploy/shared-server`](deploy/shared-server/README.md).
+  [`deploy`](deploy/README.md) explains the other folders. The one-time move to Silicon Accounts is the
+  [cutover runbook](docs/migration/cutover.md).
 - Configuration: [`docs/configuration.md`](docs/configuration.md) and [`.env.example`](.env.example).

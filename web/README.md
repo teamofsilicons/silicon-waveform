@@ -1,5 +1,7 @@
 # Silicon Waveform website
 
+Last updated: 2026-12-26
+
 Next.js 16, React 19 and Silicon UI, using the Accounts/Apps theme and workspace shell. The website calls the actual Waveform API through a same-origin server proxy. Tokens stay in sealed HTTP-only cookies; the browser uses hosted Silicon Accounts sign-in with PKCE.
 
 ## Product pages
@@ -8,9 +10,22 @@ Next.js 16, React 19 and Silicon UI, using the Accounts/Apps theme and workspace
 - History: account selection, operation filtering, paginated requests, running-state refresh and details (the first 512 characters retained by the service).
 - Settings: own or custodial Silicon preferences and provider keys, Briefcase authorization/revocation and bug reporting. Speaking and approving Briefcase access always use the signed-in account.
 
+## How a page and a request run
+
+1. `proxy.ts` runs before every page. It renews a sign-in that is about to end, sends signed-out visitors of the workspace
+   to the hosted sign-in, and sets the security headers.
+2. `app/auth/*` signs in and out: `sign-in` sends the browser to Silicon Accounts, and `callback` exchanges the code for
+   tokens and seals them in a cookie that page scripts cannot read.
+3. The pages in `app/(workspace)` use `components/waveform/`. The browser calls only this site.
+4. `app/api/[...path]/route.ts` receives those calls, checks that they come from this site, adds the account's token and
+   passes them to the API. Answers stream back.
+
+`lib/server/env.ts` is the one place that reads the settings and addresses. A server with a missing or wrong setting does
+not start and names each problem.
+
 ## Local setup
 
-Use Node 24+ and the pinned pnpm version in package.json. From the repository root, configure and start `scripts/dev-accounts.sh` using `docs/migration/progress.md`. The backend listens on `4161`. Then:
+Use Node 24+ and the pinned pnpm version in package.json. From the repository root, start `scripts/dev-accounts.sh` as the [testing guide](../docs/testing.md#everything-on-one-machine-end-to-end) describes. The backend listens on `4161`. Then:
 
 ```sh
 cd web
@@ -52,9 +67,11 @@ Playwright starts Next on 4160, signs two fresh Carbons in using the hosted emai
 
 ## Deployment
 
+Today the website runs on the server Waveform shares with other products ([`deploy/shared-server`](../deploy/shared-server/README.md)), started by `waveform-web.service`. Merging does not change it.
+
 Vercel: project root `web`, use the checked-in Next configuration and the environment above. Register production/preview callback URLs before rollout. Self-hosting: `NEXT_OUTPUT=standalone pnpm build`, copy `public` and `.next/static` into `.next/standalone`, then run `server.js` behind the site's TLS proxy.
 
-The release workflow builds `web/Dockerfile` into the existing waveform-frontend image. `deploy/native/install-frontend.py` retains the established port 4325 and installs its runtime secrets. Audio held by Waveform streams through the same-origin proxy; permanent Briefcase audio is loaded directly from its configured media origin.
+The **Build native backend bundle** workflow also builds `web/Dockerfile` into an image, which `deploy/native/install-frontend.py` installs on a server of its own. Audio held by Waveform streams through the same-origin proxy; a recording saved in Briefcase is reached through its Briefcase link.
 
 ## Design and provenance
 
@@ -79,3 +96,11 @@ rotating again. Only a definitive `invalid_grant` ends the sign-in. Sign-out is 
 Tests in `tests/refresh-recovery.test.ts` cover competing refreshes, process restart, lost replies, expired recovery,
 stale cookies, storage failure and sign-out racing a refresh. All replicas must use this protocol before traffic is
 switched; do not roll back to the old token-refresh code once these sessions are in use.
+
+## Things that surprise people
+
+- Paths have `api` twice: `/api/api/v1/tts` here is `/api/v1/tts` at the API.
+- A new `SESSION_SECRET` signs every browser out.
+- Outside production, sign-ins are kept in `.dev/refresh-state.sqlite`. In production the server starts without a lasting
+  store, but nobody can sign in until one is set ([durable browser sessions](#durable-browser-sessions)).
+- `AGENTS.md`, `ADOPTING.md` and parts of `lib/` come from a kit that several Silicon apps share.
