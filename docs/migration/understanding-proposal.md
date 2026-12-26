@@ -127,4 +127,4 @@ with:
 > string such as `a750a68a-1bc2-4b3f-888e-0349c9d7289a`. Waveform keys everything on this permanent UUID and shows the
 > separate public `c:`/`si:` handle, which can change.
 
-Review clarification: a custodian can read the first 512 characters of each Silicon speech text or transcript in job history. Deleted accounts have their stored bug reports removed alongside speech data. The existing report destination `shubhastro2@gmails.com` appears to be a typo; a Carbon must confirm the intended destination before production release.
+Review clarification: a custodian can read the first 512 characters of each Silicon speech text or transcript in job history. Deleted accounts have their stored bug reports removed alongside speech data. The existing report destination `shubhastro2@gmail.com` appears to be a typo; a Carbon must confirm the intended destination before production release.
