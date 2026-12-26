@@ -24,11 +24,47 @@ pub fn config_path() -> PathBuf {
     default_home().join(".waveform").join("config.json")
 }
 
+type SavedSettings = serde_json::Map<String, serde_json::Value>;
+
+/// Everything saved with `waveform config`; empty when nothing readable is there.
+fn saved_settings(config_path: &Path) -> SavedSettings {
+    fs::read_to_string(config_path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// One setting saved with `waveform config`.
+pub fn saved_setting(name: &str) -> Option<String> {
+    let value = saved_settings(&config_path())
+        .get(name)?
+        .as_str()?
+        .to_owned();
+    (!value.trim().is_empty()).then_some(value)
+}
+
+/// Saves one setting (or forgets it) and keeps the others.
+pub fn save_setting(name: &str, value: Option<&str>) -> CliResult<()> {
+    save_setting_at(&config_path(), name, value)
+}
+
+fn save_setting_at(config_path: &Path, name: &str, value: Option<&str>) -> CliResult<()> {
+    let mut settings = saved_settings(config_path);
+    match value {
+        Some(value) => {
+            settings.insert(name.to_owned(), value.into());
+        }
+        None if settings.remove(name).is_none() => return Ok(()),
+        None => {}
+    }
+    let body = serde_json::to_vec_pretty(&settings)
+        .map_err(|error| CliError::local(format!("Cannot encode the settings: {error}."), ""))?;
+    write_private(config_path, &body)
+}
+
 /// The directory set with `config home`, when the config file names one.
 pub fn configured_home() -> Option<PathBuf> {
-    let text = fs::read_to_string(config_path()).ok()?;
-    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    value.get("home")?.as_str().map(PathBuf::from)
+    saved_setting("home").map(PathBuf::from)
 }
 
 /// `{home}/.waveform/dir`.
@@ -137,9 +173,13 @@ pub fn configure_home_at(config_path: &Path, location: &Path) -> CliResult<PathB
             "Pass an existing, accessible directory.",
         )
     })?;
-    let body = serde_json::to_vec_pretty(&serde_json::json!({ "home": location }))
-        .map_err(|error| CliError::local(format!("Cannot encode the settings: {error}."), ""))?;
-    write_private(config_path, &body)?;
+    let name = location.to_str().ok_or_else(|| {
+        CliError::invalid(
+            format!("{} is not valid UTF-8.", location.display()),
+            "Pass a directory whose path is plain text.",
+        )
+    })?;
+    save_setting_at(config_path, "home", Some(name))?;
     Ok(location)
 }
 
@@ -168,6 +208,15 @@ mod tests {
             value["home"].as_str(),
             fs::canonicalize(&state).unwrap().to_str()
         );
+        // Settings live side by side: saving or forgetting one keeps the others.
+        save_setting_at(&config, "accounts-backend-url", Some("https://a.example")).unwrap();
+        configure_home_at(&config, &root).unwrap();
+        assert_eq!(
+            saved_settings(&config)["accounts-backend-url"],
+            "https://a.example"
+        );
+        save_setting_at(&config, "accounts-backend-url", None).unwrap();
+        assert_eq!(saved_settings(&config).keys().collect::<Vec<_>>(), ["home"]);
         let _ = fs::remove_dir_all(root);
     }
 

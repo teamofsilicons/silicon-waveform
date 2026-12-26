@@ -57,7 +57,8 @@ Signed out, `--json` prints `{"authenticated":false}` (sometimes with `reason` a
 ```json
 {"authenticated":true,"app_id":"waveform","uuid":"zQo","id":"si:scout","kind":"silicon","display_name":"Scout",
  "custodian":{"uuid":"aB1","id":"c:ada"},"expires_at":"2026-10-10T10:30:00Z","refresh_expires_at":"2026-11-09T10:00:00Z",
- "accounts_url":"https://accounts.teamofsilicons.com","api_url":"https://backend.waveform.teamofsilicons.com",
+ "accounts_url":"https://accounts.teamofsilicons.com","accounts_backend_url":"https://backend.accounts.teamofsilicons.com",
+ "api_url":"https://backend.waveform.teamofsilicons.com",
  "profile":"default","method":"slt","verified":true}
 ```
 
@@ -89,8 +90,9 @@ waveform accounts --json
 
 ```json
 {"app_id":"waveform","accounts_url":"https://accounts.teamofsilicons.com",
+ "accounts_backend_url":"https://backend.accounts.teamofsilicons.com",
  "api_url":"https://backend.waveform.teamofsilicons.com","docs_url":"https://docs.waveform.teamofsilicons.com",
- "version":"0.7.1","proof_scopes":["waveform.tts","waveform.stt"],
+ "version":"0.8.0","proof_scopes":["waveform.tts","waveform.stt"],
  "sign_in":{"carbon":"waveform login","silicon":"silicon-accounts login --app waveform -q | waveform login --slt-stdin",
  "short_lived_token":"silicon-accounts login --app waveform -q"}}
 ```
@@ -212,12 +214,17 @@ errors are `error:` and `hint:` lines on stderr. Exit codes: `0` success, `1` fa
 
 | Setting | Default | Change |
 | --- | --- | --- |
-| Waveform API | `https://backend.waveform.teamofsilicons.com` | `--url` or `WAVEFORM_URL` |
-| Silicon Accounts | `https://accounts.teamofsilicons.com` | `--accounts-url` or `ACCOUNTS_URL` |
+| Waveform backend | `https://backend.waveform.teamofsilicons.com` | `--waveform-backend-url`, `SILICON_WAVEFORM_BACKEND_URL`, or `waveform config waveform-backend-url URL` |
+| Silicon Accounts backend | `https://backend.accounts.teamofsilicons.com` | `--accounts-backend-url`, `SILICON_ACCOUNTS_BACKEND_URL`, or `waveform config accounts-backend-url URL` |
 | Profile | `default` | `--profile` or `WAVEFORM_PROFILE` |
 | State home | `SILICON_HOME`, else `HOME` | `waveform config home DIR` |
 
-Plain `http://` is accepted only for this machine (`localhost`, `127.0.0.1`, `::1`). `waveform config show` prints
+A flag wins over the environment, the environment over a saved setting, and a saved setting over the default.
+`waveform config accounts-backend-url --default` forgets a saved address. To use a Silicon Accounts of your own, its
+backend address is all the CLI needs.
+
+Plain `http://` is accepted only for this machine (`localhost`, `127.0.0.1`, `::1`). A sign-in belongs to one Silicon
+Accounts backend, so sign in again after changing its address. `waveform config show` prints
 the effective settings. See [configuration](configuration.md) and [testing](testing.md).
 
 Waveform records no telemetry. `waveform telemetry on|off` and `waveform config telemetry on|off` still run, so older

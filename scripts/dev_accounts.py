@@ -14,7 +14,7 @@ Configuration (environment, or KEY=VALUE lines in .mig/dev-accounts.env, which i
   WAVEFORM_DEV_BASE_PORT   first port of Waveform's block (4160): the website, +1 the API, +2 the Briefcase stub
   WAVEFORM_DEV_PG          PostgreSQL server URL without a database (postgres://postgres@127.0.0.1:5460)
   WAVEFORM_DEV_DATABASE    database name (waveform_e2e)
-  WAVEFORM_BRIEFCASE_BASE_URL, WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN
+  SILICON_BRIEFCASE_BACKEND_URL, SILICON_BRIEFCASE_URL
                            point Waveform at a running Briefcase instead of the stub (no stub is started)
 State lives in .mig/ (git-ignored): dev/ keeps the encryption keys and the webhook secret (0600), pids/ and logs/.
 Nothing here is for production: it refuses an https Accounts URL that is not on this machine.
@@ -83,9 +83,9 @@ class Config:
         self.api_url = f"http://127.0.0.1:{self.api_port}"
         self.pg = os.environ.get("WAVEFORM_DEV_PG", "postgres://postgres@127.0.0.1:5460").rstrip("/")
         self.database = os.environ.get("WAVEFORM_DEV_DATABASE", "waveform_e2e")
-        self.external_briefcase = os.environ.get("WAVEFORM_BRIEFCASE_BASE_URL", "")
+        self.external_briefcase = os.environ.get("SILICON_BRIEFCASE_BACKEND_URL", "")
         self.briefcase_url = self.external_briefcase or f"http://127.0.0.1:{self.stub_port}"
-        self.permanent_origin = os.environ.get("WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN", self.briefcase_url)
+        self.permanent_origin = os.environ.get("SILICON_BRIEFCASE_URL", self.briefcase_url)
         self.webhook_url = f"{self.api_url}/webhooks/accounts"
         self.binary = Path(os.environ.get("WAVEFORM_DEV_API_BINARY", ROOT / "target/mig/debug/waveform-api"))
 
@@ -245,10 +245,9 @@ def service_env(config: Config, keys: dict[str, str], secret: str) -> dict[str, 
     env.update({
         "WAVEFORM_ENVIRONMENT": "development",
         "WAVEFORM_BIND_ADDR": f"127.0.0.1:{config.api_port}",
-        "WAVEFORM_PUBLIC_URL": config.api_url,
+        "SILICON_WAVEFORM_BACKEND_URL": config.api_url,
         "WAVEFORM_DATABASE_URL": f"{config.pg}/{config.database}",
-        "ACCOUNTS_URL": config.accounts_public,
-        "ACCOUNTS_API_URL": config.accounts_api,
+        "SILICON_ACCOUNTS_BACKEND_URL": config.accounts_api,
         "WAVEFORM_APP_ID": APP_ID,
         "WAVEFORM_APP_SECRET": config.secret(APP_ID),
         "WAVEFORM_ACCOUNTS_WEBHOOK_SECRET": secret,
@@ -256,8 +255,8 @@ def service_env(config: Config, keys: dict[str, str], secret: str) -> dict[str, 
         "WAVEFORM_ENCRYPTION_KEY": keys["encryption.key"],
         "WAVEFORM_IDEMPOTENCY_DIGEST_KEY": keys["digest.key"],
         "WAVEFORM_SPEECH_FIXTURES": os.environ.get("WAVEFORM_SPEECH_FIXTURES", "true"),
-        "WAVEFORM_BRIEFCASE_BASE_URL": config.briefcase_url,
-        "WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN": config.permanent_origin,
+        "SILICON_BRIEFCASE_BACKEND_URL": config.briefcase_url,
+        "SILICON_BRIEFCASE_URL": config.permanent_origin,
         "WAVEFORM_FFMPEG_PATH": ffmpeg,
         "WAVEFORM_LOG_FILTER": os.environ.get("WAVEFORM_LOG_FILTER", "silicon_waveform=info,tower_http=info"),
     })
@@ -419,8 +418,8 @@ def status(config: Config) -> None:
 
 
 def print_env(config: Config) -> None:
-    print(f"export WAVEFORM_URL={config.api_url}")
-    print(f"export ACCOUNTS_URL={config.accounts_public}")
+    print(f"export SILICON_WAVEFORM_BACKEND_URL={config.api_url}")
+    print(f"export SILICON_ACCOUNTS_BACKEND_URL={config.accounts_api}")
 
 
 def main(argv: list[str]) -> int:

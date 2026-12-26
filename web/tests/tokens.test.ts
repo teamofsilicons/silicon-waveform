@@ -28,7 +28,7 @@ test("the code exchange sends the code, the PKCE verifier and the exact redirect
   const result = await exchangeCode("sac_code", "verifier-123", { "User-Agent": "test" });
   assert.equal(result.ok, true);
   assert.equal(mock.calls.length, 1);
-  assert.equal(mock.calls[0]!.url, "http://127.0.0.1:9589/v1/oauth/token");
+  assert.equal(mock.calls[0]!.url, "https://backend.accounts.teamofsilicons.com/v1/oauth/token");
   const headers = mock.calls[0]!.init.headers as Record<string, string>;
   assert.equal(headers.Authorization, BASIC);
   assert.equal(headers["User-Agent"], "test");
@@ -52,7 +52,7 @@ test("a refused exchange keeps the RFC 6749 error, and an unreachable Accounts s
   assert.equal(down.ok, false);
   if (!down.ok) {
     assert.equal(down.error, "accounts_unreachable");
-    assert.match(down.description, /could not be reached at http:\/\/127\.0\.0\.1:9589: fetch failed/);
+    assert.match(down.description, /could not be reached at https:\/\/backend\.accounts\.teamofsilicons\.com: fetch failed/);
   }
 });
 
@@ -140,7 +140,7 @@ test("revoking sends the refresh token with the app's credentials and never thro
   let mock = mockFetch(() => json(200, { revoked: true }));
   restore = mock.restore;
   assert.equal(await revokeSession({ rt: "sar_end" }, {}), true);
-  assert.equal(mock.calls[0]!.url, "http://127.0.0.1:9589/v1/oauth/revoke");
+  assert.equal(mock.calls[0]!.url, "https://backend.accounts.teamofsilicons.com/v1/oauth/revoke");
   assert.deepEqual(form(mock.calls[0]!.init), { token: "sar_end" });
   assert.equal((mock.calls[0]!.init.headers as Record<string, string>).Authorization, BASIC);
   restore();

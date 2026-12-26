@@ -23,7 +23,7 @@ import urllib.request
 
 BODY_LIMIT = "WAVEFORM_JSON_BODY_LIMIT_BYTES"
 APP_ID = "waveform"
-DEFAULT_ACCOUNTS_URL = "https://accounts.teamofsilicons.com"
+DEFAULT_ACCOUNTS_BACKEND_URL = "https://backend.accounts.teamofsilicons.com"
 # Settings of the earlier sign-in and distribution systems. A native.env holding any of them has not been through
 # accounts_cutover.py yet; the Accounts-era service ignores them (with a warning) or refuses them at start.
 RETIRED_KEYS = (
@@ -94,7 +94,7 @@ def accounts_open(request, timeout=20):
 def accounts_preflight(content, timeout=20):
     """Prove Silicon Accounts accepts Waveform's app credentials before anything stops: introspecting a token that
     does not exist must answer exactly {"active": false}; wrong credentials answer 401 invalid_client."""
-    base = (env_value(content, "ACCOUNTS_API_URL") or env_value(content, "ACCOUNTS_URL") or DEFAULT_ACCOUNTS_URL)
+    base = env_value(content, "SILICON_ACCOUNTS_BACKEND_URL") or DEFAULT_ACCOUNTS_BACKEND_URL
     app_id = env_value(content, "WAVEFORM_APP_ID") or APP_ID
     basic = base64.b64encode(f"{app_id}:{env_value(content, 'WAVEFORM_APP_SECRET')}".encode()).decode("ascii")
     request = urllib.request.Request(base.rstrip("/") + "/v1/oauth/introspect",

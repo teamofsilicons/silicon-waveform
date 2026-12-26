@@ -43,5 +43,10 @@
       "destination": "/:path*",
       "permanent": true
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "next/pods": false
+    }
+  }
 }

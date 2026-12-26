@@ -20,7 +20,7 @@ Next.js 16, React 19 and Silicon UI, using the Accounts/Apps theme and workspace
 4. `app/api/[...path]/route.ts` receives those calls, checks that they come from this site, adds the account's token and
    passes them to the API. Answers stream back.
 
-`lib/server/env.ts` is the one place that reads the settings and addresses. A server with a missing or wrong setting does
+`lib/server/env.ts` is the one place that reads the settings, and `lib/endpoints.ts` holds the default addresses. A server with a missing or wrong setting does
 not start and names each problem.
 
 ## Local setup
@@ -42,15 +42,17 @@ Open `http://127.0.0.1:4160`. Register this exact origin plus `/auth/callback` i
 | --- | --- |
 | `APP_ID` | Defaults to `waveform`. |
 | `APP_SECRET` | Silicon Accounts app credential, server only. |
-| `ACCOUNTS_URL` | Hosted sign-in origin and token issuer. |
-| `ACCOUNTS_API_URL` | Optional private Accounts API origin. |
-| `APP_API_URL` | Product API origin (`http://127.0.0.1:4161` locally). |
+| `SILICON_ACCOUNTS_BACKEND_URL` | Silicon Accounts' backend, called by this server. For a Silicon Accounts of your own it is the only one to set: its sign-in page and issuer are read from it. |
+| `SILICON_WAVEFORM_BACKEND_URL` | Waveform's backend (`http://127.0.0.1:4161` locally). |
 | `SESSION_SECRET` | At least 32 random bytes for sealed cookies; rotation signs browsers out. |
-| `PUBLIC_URL` | Website origin; its `/auth/callback` must be registered. |
+| `SILICON_WAVEFORM_URL` | This website's origin; its `/auth/callback` must be registered. |
+| `SILICON_IRIS_URL` | Optional: where profile photos are loaded from. |
 | `EXTRA_IMG_ORIGINS` | Optional image/media origins for local fixtures or account photos. |
 | `EXTRA_ORIGINS` | Optional additional origins of this website for write requests. |
 
-Values are validated at server startup and read at request time. External production origins require HTTPS. Cookies use Secure and the __Host prefix on HTTPS. The proxy forwards only allowlisted headers and refreshes access tokens on the server; state-changing requests require the site's Origin. Browser paths `/api/api/v1/...` forward to the backend's `/api/v1/...`.
+In production the addresses default to those in `lib/endpoints.ts`; elsewhere they must be set. A browser still signed in at another Silicon Accounts is signed out here, and its tokens are sent nowhere.
+
+Values are validated at server startup and read at request time, never when building, so one build serves any company. External production origins require HTTPS. Cookies use Secure and the __Host prefix on HTTPS. The proxy forwards only allowlisted headers and refreshes access tokens on the server; state-changing requests require the site's Origin. Browser paths `/api/api/v1/...` forward to the backend's `/api/v1/...`.
 
 ## Verification
 
@@ -67,11 +69,13 @@ Playwright starts Next on 4160, signs two fresh Carbons in using the hosted emai
 
 ## Deployment
 
-Today the website runs on the server Waveform shares with other products ([`deploy/shared-server`](../deploy/shared-server/README.md)), started by `waveform-web.service`. Merging does not change it.
+The pages run on Vercel at `waveform.teamofsilicons.com`; the backend runs on AWS at `backend.waveform.teamofsilicons.com`. The browser calls only this site, whose server adds the sign-in and calls the backend, so tokens never reach browser code and the backend needs no cross-site rules. Nothing large passes through: audio is uploaded to Briefcase, and Waveform is given its link.
 
-Vercel: project root `web`, use the checked-in Next configuration and the environment above. Register production/preview callback URLs before rollout. Self-hosting: `NEXT_OUTPUT=standalone pnpm build`, copy `public` and `.next/static` into `.next/standalone`, then run `server.js` behind the site's TLS proxy.
+Vercel: project root `web`, Node 24, use the checked-in Next configuration. Set `APP_SECRET`, `SESSION_SECRET` and the three `REFRESH_STATE_*` settings below (Vercel has no lasting disk, so DynamoDB is required); every address has its default. Speech may take five minutes, so the plan must allow functions of 300 seconds. When moving from another host without copying its saved browser sessions, use a new `SESSION_SECRET`: browsers then simply sign in again, while an old cookie without its saved session would be answered with an error. Register production/preview callback URLs before rollout.
 
-The **Build native backend bundle** workflow also builds `web/Dockerfile` into an image, which `deploy/native/install-frontend.py` installs on a server of its own. Audio held by Waveform streams through the same-origin proxy; a recording saved in Briefcase is reached through its Briefcase link.
+Self-hosting: `NEXT_OUTPUT=standalone pnpm build`, copy `public` and `.next/static` into `.next/standalone`, then run `server.js` behind the site's TLS proxy.
+
+`web/Dockerfile` builds the same server as a container, for self-hosting only: nothing on AWS serves these pages. Audio held by Waveform streams through the same-origin proxy; a recording saved in Briefcase is opened in Briefcase.
 
 ## Design and provenance
 

@@ -3,6 +3,7 @@
  * browser's session keeper) and /api/* make before using a session, each with its own lead time (REFRESH_AHEAD).
  * Every lookup resolves durable state; refreshing uses a saved random operation key in tokens.ts.
  */
+import { issuedElsewhere } from "./accounts";
 import { REFRESH_AHEAD, type StoredSession } from "./session";
 import { refreshSession, signInEnded } from "./tokens";
 
@@ -16,6 +17,11 @@ export type Freshness =
 
 export async function freshSession(session: StoredSession | null, ahead: keyof typeof REFRESH_AHEAD, headers: Record<string, string>, now = Date.now()): Promise<Freshness> {
   if (!session) return { kind: "signed_out", message: "This browser is not signed in (no session, or it ended).", clear: false };
+  try {
+    if (await issuedElsewhere(session)) return { kind: "signed_out", message: "Your sign-in ended: it belongs to another Silicon Accounts than the one this site uses now.", clear: true };
+  } catch (error) {
+    return { kind: "unavailable", status: 502, code: "accounts_unreachable", message: error instanceof Error ? error.message : String(error) };
+  }
   const result = await refreshSession(session, headers, REFRESH_AHEAD[ahead]);
   if (result.ok) return { kind: "fresh", session: result.session, rotated: result.session.rt !== session.rt || result.session.sid !== session.sid };
   if (result.error === "accounts_unreachable") return { kind: "unavailable", status: 502, code: "accounts_unreachable", message: result.description };

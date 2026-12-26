@@ -76,7 +76,7 @@ function queryString(query: ApiFetchInit["query"]): string {
 }
 
 /**
- * Calls the app's service as the signed-in account: `{APP_API_URL}{path}` with `Authorization: Bearer`. Resolves with
+ * Calls the app's service as the signed-in account: `{SILICON_WAVEFORM_BACKEND_URL}{path}` with `Authorization: Bearer`. Resolves with
  * the parsed JSON (null for 204); rejects with ApiError. `path` is the service's own path, starting with "/".
  */
 export async function apiFetch<T>(path: string, init: ApiFetchInit = {}): Promise<T> {

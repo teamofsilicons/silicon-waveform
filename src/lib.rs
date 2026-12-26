@@ -16,6 +16,7 @@ pub mod application;
 pub mod config;
 pub mod control;
 pub mod domain;
+pub mod endpoints;
 pub mod infrastructure;
 pub mod logging;
 pub mod operator;

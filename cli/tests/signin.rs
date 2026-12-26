@@ -474,9 +474,9 @@ async fn logout_still_deletes_the_sign_in_when_accounts_cannot_be_reached() {
     let output = home
         .run(
             &[
-                "--url",
+                "--waveform-backend-url",
                 &stubs.waveform.uri(),
-                "--accounts-url",
+                "--accounts-backend-url",
                 "http://127.0.0.1:9",
                 "logout",
                 "--json",
@@ -559,9 +559,9 @@ async fn status_offline_reads_only_the_file_and_online_tells_refusals_from_outag
     let unreachable = home
         .run(
             &[
-                "--url",
+                "--waveform-backend-url",
                 "http://127.0.0.1:9",
-                "--accounts-url",
+                "--accounts-backend-url",
                 &stubs.accounts.uri(),
                 "login",
                 "status",

@@ -23,7 +23,7 @@ Database migrations are forward-only and applied at startup (or with `waveform-a
 ## Integration requirements
 
 - **Identity is Silicon Accounts.** Verify access tokens with `silicon-accounts-client` (EdDSA, `aud` = `waveform`,
-  `iss` = `ACCOUNTS_URL`); never accept a token another app received. Key everything on the account `uuid` (short,
+  `iss` = the issuer of the configured Silicon Accounts); never accept a token another app received. Key everything on the account `uuid` (short,
   case-sensitive text) and show the current `c:`/`si:` id.
 - **Whose data.** Everything belongs to the account that made it. A Carbon may read and manage the settings and history
   of the Silicons it looks after, but nobody runs speech as another account.

@@ -756,9 +756,9 @@ impl WaveformService {
         attempt_request_id: RequestId,
         authorization: &AuthorizedActor,
         subject_token: Option<&AccessToken>,
-        completed: CompletedTtsOperation,
+        mut completed: CompletedTtsOperation,
     ) -> Result<TtsResult, WaveformError> {
-        match &completed.storage {
+        match &mut completed.storage {
             AudioStorage::Briefcase { permanent_url } => {
                 let proof = self
                     .briefcase_authority(authorization, subject_token)
@@ -775,7 +775,7 @@ impl WaveformService {
                 .await
                 .map_err(map_renewal_error)?;
             }
-            AudioStorage::Held { .. } => {
+            AudioStorage::Held { audio_url, .. } => {
                 let held = self
                     .storage
                     .held_audio
@@ -787,6 +787,8 @@ impl WaveformService {
                 if !held {
                     return Err(WaveformError::SourceNotFound);
                 }
+                // The saved answer may name an address Waveform had before.
+                *audio_url = self.policy.held_audio_url(completed.request_id);
             }
         }
         Ok(completed.into_result())

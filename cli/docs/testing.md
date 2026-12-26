@@ -10,8 +10,8 @@ Start the service with fixtures on, pointed at a development Silicon Accounts an
 
 ```sh
 export WAVEFORM_DATABASE_URL=postgres://postgres@127.0.0.1:5432/waveform_dev
-export WAVEFORM_BIND_ADDR=127.0.0.1:4161 WAVEFORM_PUBLIC_URL=http://127.0.0.1:4161
-export ACCOUNTS_URL=http://localhost:9590 ACCOUNTS_API_URL=http://127.0.0.1:9589
+export WAVEFORM_BIND_ADDR=127.0.0.1:4161 SILICON_WAVEFORM_BACKEND_URL=http://127.0.0.1:4161
+export SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9589
 export WAVEFORM_APP_SECRET=sa_app_…            # Waveform's secret at that Silicon Accounts
 export WAVEFORM_SPEECH_FIXTURES=true WAVEFORM_ENVIRONMENT=development
 export WAVEFORM_IDEMPOTENCY_DIGEST_KEY="$(openssl rand -hex 32)"
@@ -31,13 +31,13 @@ Everything else is real: sign-in, history, preferences, idempotency, Briefcase a
 ## Point the CLI at it
 
 ```sh
-export WAVEFORM_URL=http://127.0.0.1:4161 ACCOUNTS_URL=http://localhost:9590
+export SILICON_WAVEFORM_BACKEND_URL=http://127.0.0.1:4161 SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:9589
 waveform login                                                    # a Carbon: approve the code
 silicon-accounts login --app waveform -q | waveform login --slt-stdin   # a Silicon
 waveform tts 'Test speech'
 ```
 
-Plain `http://` is accepted only for this machine. Sign-ins are kept per Silicon Accounts origin, so a development
+Plain `http://` is accepted only for this machine. Sign-ins are kept per Silicon Accounts backend, so a development
 sign-in never replaces your production one. Use `--profile NAME` to keep several test accounts side by side.
 
 ## Everything on one machine, end to end
@@ -48,7 +48,7 @@ one command, and `scripts/e2e-accounts.sh` proves the whole product against it w
 ```sh
 export WAVEFORM_DEV_STACK=/path/to/stack.json   # the development Silicon Accounts (below)
 scripts/dev-accounts.sh start                   # API on 127.0.0.1:4161, a Briefcase stand-in on :4162
-eval "$(scripts/dev-accounts.sh env)"           # WAVEFORM_URL and ACCOUNTS_URL for the CLI
+eval "$(scripts/dev-accounts.sh env)"           # the two backend addresses for the CLI
 waveform login
 scripts/dev-accounts.sh stop
 ```
@@ -59,7 +59,7 @@ Accounts that is not on this machine). `start` is idempotent: it creates and mig
 `127.0.0.1:5460`), keeps encryption keys in `.mig/dev/`, makes Waveform's sign-in setup there offer email codes, the
 device flow, the CLI as a public client and the local callbacks, points Waveform's webhook at the API with a fresh
 secret (kept in `.mig/dev/`, never in the repository), starts a stand-in Briefcase that verifies every proof with
-Briefcase's own development credentials (or uses the Briefcase at `WAVEFORM_BRIEFCASE_BASE_URL`), starts the API
+Briefcase's own development credentials (or uses the Briefcase at `SILICON_BRIEFCASE_BACKEND_URL`), starts the API
 with speech fixtures, and waits until a signed test event arrives. `restart-api`, `status` and `stop` do what they say.
 
 `scripts/e2e-accounts.sh` starts a fresh stack and checks, with new Carbons and Silicons on every run: a Carbon on the

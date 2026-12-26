@@ -469,7 +469,7 @@ impl AccountDirectory {
             }
             Lookup::NotFound => {
                 tracing::warn!(
-                    "Silicon Accounts does not know an account Waveform has cached; check that ACCOUNTS_API_URL is the deployment that issues Waveform's tokens"
+                    "Silicon Accounts does not know an account Waveform has cached; check that SILICON_ACCOUNTS_BACKEND_URL is the deployment that issues Waveform's tokens"
                 );
                 self.note_unknown(uuid)
                     .await

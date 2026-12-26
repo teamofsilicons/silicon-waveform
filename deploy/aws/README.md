@@ -4,7 +4,8 @@ This deployment uses one `t4g.small` ARM64 EC2 instance in `us-east-1`, a fixed 
 It has no load balancer, target group, autoscaling group, or public database port. The server has 2 vCPUs, 2 GiB RAM,
 32 GiB encrypted gp3 storage, and 2 GiB swap. AWS Systems Manager provides administration; SSH is not exposed.
 
-API: https://backend.waveform.teamofsilicons.com · Website: https://waveform.teamofsilicons.com
+Backend: https://backend.waveform.teamofsilicons.com. The website is not here: its pages run on Vercel
+([`web`](../../web/README.md#deployment)).
 
 Production runs the API natively under systemd (see [`deploy/native`](../native/README.md)); use that directory for
 releases. `install.py` here builds a host from scratch with every service in a container (for example after
@@ -14,17 +15,13 @@ definition is `standalone.json`.
 
 ## Services
 
-Systemd manages `waveform-postgres`, `waveform-api`, `waveform-frontend` and `waveform-proxy`. Caddy routes each
-hostname to its service; no application container publishes a host port. The website is the Next.js web built from
-`web/` (a standalone Next.js server on port 4325). It signs Carbons in with Silicon Accounts and keeps each session in
-a sealed cookie, so it keeps no state on the host and a restart signs nobody out. It runs unprivileged and read-only
-with a 256 MiB memory limit.
+Systemd manages `waveform-postgres`, `waveform-api` and `waveform-proxy`. Caddy routes the hostname to the API; no
+application container publishes a host port.
 
-Build the API image from the repository root and the website image from `web/` for `linux/arm64`. Push each to the
-application ECR repository with a distinct immutable tag, then pass `--image` and `--frontend-image` to the installer.
-The installer waits for both applications before activating the proxy. Later runs keep the installed website image
-when `--frontend-image` is omitted, and keep the PostgreSQL and Caddy image digests. Back up the database before an
-application release and keep the previous image references for rollback; schema migrations are forward-only.
+Build the API image from the repository root for `linux/arm64`. Push it to the application ECR repository with a
+distinct immutable tag, then pass `--image` to the installer. The installer waits for the API before activating the
+proxy. Later runs keep the PostgreSQL and Caddy image digests. Back up the database before an application release and
+keep the previous image reference for rollback; schema migrations are forward-only.
 
 ## Configuration and activation
 
@@ -37,7 +34,7 @@ The secret holds, as JSON:
 
 | Key | What it is |
 | --- | --- |
-| `WAVEFORM_APP_SECRET` | Waveform's app secret at Silicon Accounts (`sa_app_…`). The website receives it too, through `/etc/waveform/web.env`. |
+| `WAVEFORM_APP_SECRET` | Waveform's app secret at Silicon Accounts (`sa_app_…`). |
 | `WAVEFORM_ACCOUNTS_WEBHOOK_SECRET` | The `whsec_…` secret Silicon Accounts signs webhook deliveries with. |
 | `WAVEFORM_PROOF_ISSUERS` | Apps allowed to call Waveform for an account, per scope (for example `waveform.tts=interface;waveform.stt=interface`). |
 | `WAVEFORM_ENCRYPTION_KEY`, `WAVEFORM_IDEMPOTENCY_DIGEST_KEY` | Keep these across deployments: saved provider keys, Briefcase access and idempotency records depend on them. |
@@ -57,7 +54,6 @@ digest. Without `--start-api` it prepares PostgreSQL and HTTPS while the public 
 python3 /opt/waveform-deploy/install.py \
   --secret-arn '<SecretArn from deployment.json>' \
   --image '<API image digest>' \
-  --frontend-image '<website image digest>' \
   --backup-bucket '<BackupBucket from deployment.json>' \
   --region us-east-1 \
   --start-api

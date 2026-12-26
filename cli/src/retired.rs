@@ -6,7 +6,11 @@ use std::ffi::OsString;
 use crate::output::{CliError, EXIT_INVALID};
 
 /// Global options of this version that take a value in the next argument.
-const VALUE_OPTIONS: [&str; 3] = ["--url", "--accounts-url", "--profile"];
+const VALUE_OPTIONS: [&str; 3] = [
+    "--waveform-backend-url",
+    "--accounts-backend-url",
+    "--profile",
+];
 
 fn refuse(code: &str, message: &str, hint: &str) -> CliError {
     CliError::new(EXIT_INVALID, code, message, hint)
@@ -21,12 +25,22 @@ fn flag_error(name: &str) -> Option<CliError> {
             ),
             "Drop the flag. A Carbon reads and manages a Silicon it looks after with --account si:<id> (jobs, preferences, provider-keys, storage); nobody runs speech as another account.",
         ),
+        "--url" => refuse(
+            "flag_renamed",
+            "--url is now --waveform-backend-url.",
+            "Pass --waveform-backend-url URL, set SILICON_WAVEFORM_BACKEND_URL, or save it with `waveform config waveform-backend-url URL`.",
+        ),
+        "--accounts-url" => refuse(
+            "flag_renamed",
+            "--accounts-url is now --accounts-backend-url, and takes the address of the Silicon Accounts backend.",
+            "Pass --accounts-backend-url URL, set SILICON_ACCOUNTS_BACKEND_URL, or save it with `waveform config accounts-backend-url URL`.",
+        ),
         "--test" | "--app-secret-file" => refuse(
             "test_environments_removed",
             &format!(
                 "{name} was removed: test environments were retired, so there is no sandbox to select."
             ),
-            "Test against a development Waveform: --url http://127.0.0.1:<port> with ACCOUNTS_URL set to its Silicon Accounts (see `waveform docs testing`).",
+            "Test against a development Waveform: --waveform-backend-url http://127.0.0.1:<port> with SILICON_ACCOUNTS_BACKEND_URL set to its Silicon Accounts (see `waveform docs testing`).",
         ),
         "--obo-app" | "--obo-token-file" => refuse(
             "delegated_tokens_removed",
@@ -45,7 +59,7 @@ fn command_error(command: &str, next: Option<&str>) -> Option<CliError> {
         ("test-env", _) => refuse(
             "test_environments_removed",
             "`waveform test-env` was removed: test environments were retired.",
-            "Test against a development Waveform: --url http://127.0.0.1:<port> with ACCOUNTS_URL set to its Silicon Accounts (see `waveform docs testing`).",
+            "Test against a development Waveform: --waveform-backend-url http://127.0.0.1:<port> with SILICON_ACCOUNTS_BACKEND_URL set to its Silicon Accounts (see `waveform docs testing`).",
         ),
         ("daemon", _) => refuse(
             "updater_removed",
@@ -200,7 +214,13 @@ mod tests {
             Some("test_environments_removed")
         );
         assert_eq!(
-            run(&["--url", "http://127.0.0.1:1", "daemon", "status"]).as_deref(),
+            run(&[
+                "--waveform-backend-url",
+                "http://127.0.0.1:1",
+                "daemon",
+                "status"
+            ])
+            .as_deref(),
             Some("updater_removed")
         );
         assert_eq!(
@@ -223,7 +243,7 @@ mod tests {
         assert_eq!(
             run(&[
                 "config",
-                "--url",
+                "--waveform-backend-url",
                 "http://127.0.0.1:1",
                 "auto-update",
                 "off"
@@ -262,8 +282,16 @@ mod tests {
         assert_eq!(run(&["storage", "status", "--account", "si:scout"]), None);
         assert_eq!(run(&["jobs", "--account", "si:scout"]), None);
         assert_eq!(
-            run(&["tts", "Hi", "--accounts-url", "http://localhost:9590"]),
+            run(&[
+                "tts",
+                "Hi",
+                "--accounts-backend-url",
+                "http://localhost:9590"
+            ]),
             None
         );
+        for renamed in ["--url", "--accounts-url", "--url=http://localhost:9590"] {
+            assert_eq!(run(&[renamed, "jobs"]).as_deref(), Some("flag_renamed"));
+        }
     }
 }

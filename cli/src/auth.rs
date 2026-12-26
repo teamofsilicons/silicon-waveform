@@ -14,6 +14,7 @@ use silicon_waveform_client::{
     signin::{DeviceProgress, SignIn, SignInError, Tokens},
 };
 
+use crate::addresses::{accounts_name, signed_in_elsewhere};
 use crate::args::{LoginArgs, StatusArgs};
 use crate::output::{CliError, CliResult, EXIT_AUTH, EXIT_INVALID, Outcome, Output};
 use crate::session::{Loaded, SessionStore, StoredSession, normalize_url, now};
@@ -60,9 +61,7 @@ impl Ctx {
         if !store.legacy_files().is_empty() {
             message.push_str(" A sign-in saved by an earlier Waveform version was found; it cannot be used any more.");
         } else if let Some(other) = store.other_origins().first() {
-            message.push_str(&format!(
-                " This profile is signed in at {other} instead; pass --accounts-url {other} (or ACCOUNTS_URL) to use it."
-            ));
+            message.push_str(&signed_in_elsewhere(&self.accounts_url, other));
         }
         CliError::new(
             EXIT_AUTH,
@@ -228,7 +227,8 @@ pub fn status_json(ctx: &Ctx, session: &StoredSession, verified: bool) -> Value 
         "custodian": session.account.custodian,
         "expires_at": rfc3339(session.expires_at),
         "refresh_expires_at": session.refresh_expires_at.map(rfc3339),
-        "accounts_url": session.accounts_url,
+        "accounts_url": accounts_name(&session.accounts_url),
+        "accounts_backend_url": session.accounts_url,
         "api_url": normalize_url(&ctx.api_url),
         "profile": ctx.profile,
         "method": session.method,
@@ -352,9 +352,7 @@ pub async fn status(ctx: &Ctx, args: &StatusArgs) -> CliResult<Outcome> {
             } else if let Some(other) = store.other_origins().first() {
                 json["reason"] = json!("signed_in_elsewhere");
                 json["session_accounts_url"] = json!(other);
-                why.push_str(&format!(
-                    " This profile is signed in at {other}; pass --accounts-url {other} to use it."
-                ));
+                why.push_str(&signed_in_elsewhere(&ctx.accounts_url, other));
             }
             return Ok(not_signed_in_outcome(ctx, json, &why));
         }

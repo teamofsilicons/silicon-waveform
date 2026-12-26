@@ -24,7 +24,7 @@ pub(super) async fn discovery(State(state): State<Arc<ControlState>>) -> Respons
             "app_id": state.app_id,
             "accounts_url": state.accounts_url,
             "api_url": state.public_url.as_str().trim_end_matches('/'),
-            "docs_url": "https://docs.waveform.teamofsilicons.com",
+            "docs_url": crate::endpoints::DOCS,
             "proof_scopes": crate::config::PROOF_SCOPES,
             "version": env!("CARGO_PKG_VERSION"),
         })),

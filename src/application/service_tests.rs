@@ -1011,13 +1011,13 @@ async fn tts_replay_denial_never_reruns_a_provider_or_changes_the_record() {
 
 #[tokio::test]
 async fn held_tts_replay_requires_the_audio_to_still_be_held() {
-    let mut completed = replayed_tts_result(request_id(13));
-    completed.storage = AudioStorage::Held {
+    let held_at = |address: String| AudioStorage::Held {
         reason: HeldReason::BriefcaseUnavailable,
-        audio_url: Url::parse("https://backend.waveform.test/api/v1/audio/x")
-            .unwrap_or_else(|_| unreachable!()),
+        audio_url: Url::parse(&address).unwrap_or_else(|_| unreachable!()),
         expires_at: datetime!(2026-08-31 01:02:03 UTC),
     };
+    let mut completed = replayed_tts_result(request_id(13));
+    completed.storage = held_at("https://earlier.waveform.test/api/v1/audio/x".to_owned());
     let fixture = fixture(
         IdempotencyDecision::Replay(CompletedSpeechOperation::Tts(completed.clone())),
         provider_failures_for_tts(),
@@ -1028,7 +1028,17 @@ async fn held_tts_replay_requires_the_audio_to_still_be_held() {
             .service
             .synthesize(context(request_id(97), "held-replay"), tts_request())
             .await,
-        Ok(ServiceResponse::replayed(completed.into_result()))
+        // The saved answer names an address Waveform had before; the repeated one names today's.
+        Ok(ServiceResponse::replayed(
+            CompletedTtsOperation {
+                storage: held_at(format!(
+                    "https://backend.waveform.test/api/v1/audio/{}",
+                    request_id(13)
+                )),
+                ..completed
+            }
+            .into_result()
+        ))
     );
     assert!(lock(&fixture.authority.calls).is_empty());
     assert!(lock(&fixture.briefcase.verified_accesses).is_empty());

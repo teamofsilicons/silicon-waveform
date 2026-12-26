@@ -40,23 +40,6 @@ jobs:
           name: waveform-backend-linux-aarch64
           path: dist/backend/*
           if-no-files-found: error
-  frontend:
-    if: inputs.candidate_run == ''
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build ARM64 frontend image
-        run: docker build --label org.opencontainers.image.revision="$GITHUB_SHA" --tag waveform-frontend:release web
-      - name: Verify image and save deployment artifact
-        run: |
-          mkdir -p dist/frontend
-          docker save waveform-frontend:release | gzip > dist/frontend/waveform-frontend-linux-aarch64.tar.gz
-          sha256sum dist/frontend/waveform-frontend-linux-aarch64.tar.gz > dist/frontend/SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: waveform-frontend-linux-aarch64
-          path: dist/frontend/*
-          if-no-files-found: error
   catalog-proof:
     if: inputs.candidate_run != ''
     strategy:

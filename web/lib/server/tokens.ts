@@ -1,5 +1,6 @@
 /** Accounts refreshes use a durable random operation key shared by every server and retry. */
 import { randomUUID } from "node:crypto";
+import { issuedElsewhere } from "./accounts";
 import { createSession, endSession, locateSession } from "./refresh-state";
 import { refreshStore } from "./refresh-store";
 import { basicAuth, callbackUrl, serverEnv } from "./env";
@@ -136,6 +137,8 @@ export async function revokeSession(session: Pick<StoredSession, "rt"> & Partial
   // A failed durable sign-out must be retried; clearing only the cookie lets an in-flight response restore it.
   if (session.acct && session.re) await endSession(session as StoredSession);
   try {
+    // Tokens of another Silicon Accounts are never sent to this one; they expire unused.
+    if (await issuedElsewhere({ at: session.at ?? "" })) return false;
     const response = await fetch(`${env.accountsApiUrl}/v1/oauth/revoke`, {
       method: "POST",
       headers: { ...headers, Authorization: basicAuth(env), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },

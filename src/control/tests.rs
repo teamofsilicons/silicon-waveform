@@ -1753,7 +1753,7 @@ async fn contract_negotiation_and_operator_deprecation_are_durable() -> TestResu
     let (status, discovery) = send(&harness.app, "GET", "/api/contracts", &[], None).await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(discovery["contracts"][0]["contract_version"], "2.0.0");
-    assert_eq!(discovery["compatibility"][0]["cli"], ">=0.6.0, <0.8.0");
+    assert_eq!(discovery["compatibility"][0]["cli"], ">=0.6.0, <0.9.0");
 
     // Deprecation is an operator command now; it needs an active successor.
     assert!(

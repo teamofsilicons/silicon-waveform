@@ -14,6 +14,8 @@ use secrecy::{ExposeSecret, SecretString};
 use thiserror::Error;
 use url::Url;
 
+use crate::endpoints;
+
 const MAX_TEXT_CHARS: usize = 4_096;
 const MAX_MEDIA_BYTES: usize = 25 * 1_024 * 1_024;
 const MAX_SECRET_CHARS: usize = 16_384;
@@ -97,10 +99,14 @@ pub struct DatabaseSettings {
 /// Silicon Accounts integration settings.
 #[derive(Clone, Debug)]
 pub struct AccountsSettings {
-    /// Public origin of Silicon Accounts; access tokens carry it as `iss`.
-    pub public_url: Url,
-    /// Server-to-server origin (defaults to the public origin).
+    /// Public origin of Silicon Accounts; access tokens carry it as `iss`. `None` when only the
+    /// backend is configured: `infrastructure::accounts::discover` then reads it from there.
+    pub public_url: Option<Url>,
+    /// Silicon Accounts' backend, which Waveform calls.
     pub api_url: Url,
+    /// Where the signing keys are, when Silicon Accounts said so itself (`jwks_uri`); otherwise
+    /// they are at the backend's `/.well-known/jwks.json`.
+    pub keys_url: Option<Url>,
     /// Waveform's app id: the `aud` of accepted access tokens.
     pub app_id: String,
     /// Waveform's app secret (server only).
@@ -117,10 +123,13 @@ pub struct AccountsSettings {
 
 impl AccountsSettings {
     /// The exact `iss` value Silicon Accounts puts in access tokens: the public
-    /// origin without a trailing slash.
+    /// origin without a trailing slash. `None` until it is known; it is never
+    /// guessed from the backend address.
     #[must_use]
-    pub fn issuer(&self) -> String {
-        self.public_url.as_str().trim_end_matches('/').to_owned()
+    pub fn issuer(&self) -> Option<String> {
+        self.public_url
+            .as_ref()
+            .map(|url| url.as_str().trim_end_matches('/').to_owned())
     }
 }
 
@@ -484,19 +493,7 @@ fn load_accounts(
     source: &impl EnvironmentSource,
     environment: RuntimeEnvironment,
 ) -> Result<AccountsSettings, SettingsError> {
-    let public_url = accounts_origin(
-        "ACCOUNTS_URL",
-        &value_or(
-            source,
-            "ACCOUNTS_URL",
-            "https://accounts.teamofsilicons.com",
-        )?,
-        environment,
-    )?;
-    let api_url = match optional(source, "ACCOUNTS_API_URL")? {
-        Some(value) => accounts_origin("ACCOUNTS_API_URL", &value, environment)?,
-        None => public_url.clone(),
-    };
+    let (public_url, api_url) = load_accounts_addresses(source, environment)?;
     let app_id = bounded_string(
         "WAVEFORM_APP_ID",
         value_or(source, "WAVEFORM_APP_ID", "waveform")?,
@@ -520,6 +517,7 @@ fn load_accounts(
     Ok(AccountsSettings {
         public_url,
         api_url,
+        keys_url: None,
         app_id,
         app_secret: secret_required(source, "WAVEFORM_APP_SECRET", 1, MAX_SECRET_CHARS)?,
         webhook_secret,
@@ -527,6 +525,32 @@ fn load_accounts(
         timeout: duration_seconds(source, "WAVEFORM_ACCOUNTS_TIMEOUT_SECONDS", 5, 1, 60)?,
         proof_issuers,
     })
+}
+
+/// The public address (the tokens' issuer) and the backend of Silicon Accounts.
+///
+/// Only the backend is configured. The issuer of the public Silicon Accounts is known; for any
+/// other one it is left open and read from the backend itself, never guessed from its address.
+fn load_accounts_addresses(
+    source: &impl EnvironmentSource,
+    environment: RuntimeEnvironment,
+) -> Result<(Option<Url>, Url), SettingsError> {
+    const NAME: &str = "SILICON_ACCOUNTS_BACKEND_URL";
+    let backend = accounts_origin(
+        NAME,
+        &value_or(source, NAME, endpoints::ACCOUNTS_BACKEND)?,
+        environment,
+    )?;
+    let issuer = if backend.as_str().trim_end_matches('/') == endpoints::ACCOUNTS_BACKEND {
+        Some(accounts_origin(
+            NAME,
+            endpoints::ACCOUNTS_PAGES,
+            environment,
+        )?)
+    } else {
+        None
+    };
+    Ok((issuer, backend))
 }
 
 fn load_webhook_secret(
@@ -558,7 +582,10 @@ fn accounts_origin(
     if !matches!(url.path(), "" | "/") {
         return Err(invalid(
             name,
-            "must be an origin such as https://accounts.teamofsilicons.com, without a path",
+            format!(
+                "must be an origin such as {}, without a path",
+                endpoints::ACCOUNTS_BACKEND
+            ),
         ));
     }
     if url.scheme() == "http"
@@ -579,11 +606,16 @@ fn load_public(
     server: &ServerSettings,
 ) -> Result<PublicSettings, SettingsError> {
     let default = if environment == RuntimeEnvironment::Production {
-        "https://api.waveform.teamofsilicons.com".to_owned()
+        endpoints::WAVEFORM_BACKEND.to_owned()
     } else {
         format!("http://127.0.0.1:{}", server.bind_addr.port())
     };
-    let base_url = http_url_or(source, "WAVEFORM_PUBLIC_URL", &default)?;
+    let base_url = address_or(
+        source,
+        environment,
+        "SILICON_WAVEFORM_BACKEND_URL",
+        &default,
+    )?;
     let speech_fixtures = parse_or(source, "WAVEFORM_SPEECH_FIXTURES", "false")?;
     if environment == RuntimeEnvironment::Production && speech_fixtures {
         return Err(invalid(
@@ -603,11 +635,12 @@ fn load_briefcase(
     waveform_app_id: &str,
     limits: &LimitSettings,
 ) -> Result<BriefcaseSettings, SettingsError> {
-    let base_url = http_url_or(
+    let base_url = address_or(
         source,
-        "WAVEFORM_BRIEFCASE_BASE_URL",
+        environment,
+        "SILICON_BRIEFCASE_BACKEND_URL",
         if environment == RuntimeEnvironment::Production {
-            "https://api.briefcase.teamofsilicons.com"
+            endpoints::BRIEFCASE_BACKEND
         } else {
             "http://127.0.0.1:8082"
         },
@@ -650,11 +683,12 @@ fn load_briefcase(
         ));
     }
     let settings = BriefcaseSettings {
-        permanent_origin: origin_url_or(
+        permanent_origin: origin_or(
             source,
-            "WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN",
+            environment,
+            "SILICON_BRIEFCASE_URL",
             if environment == RuntimeEnvironment::Production {
-                "https://briefcase.teamofsilicons.com"
+                endpoints::BRIEFCASE_PAGES
             } else {
                 "https://127.0.0.1:8082"
             },
@@ -1083,14 +1117,6 @@ fn validate_environment_safety(settings: &Settings) -> Result<(), SettingsError>
     }
 
     for (name, url) in [
-        ("ACCOUNTS_URL", &settings.accounts.public_url),
-        ("ACCOUNTS_API_URL", &settings.accounts.api_url),
-        ("WAVEFORM_PUBLIC_URL", &settings.public.base_url),
-        ("WAVEFORM_BRIEFCASE_BASE_URL", &settings.briefcase.base_url),
-        (
-            "WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN",
-            &settings.briefcase.permanent_origin,
-        ),
         (
             "WAVEFORM_GEMINI_BASE_URL",
             &settings.providers.gemini.base_url,
@@ -1182,12 +1208,27 @@ fn http_url_or(
     Ok(url)
 }
 
-fn origin_url_or(
+/// The address of an app, https only in production.
+fn address_or(
     source: &impl EnvironmentSource,
+    environment: RuntimeEnvironment,
     name: &'static str,
     default: &str,
 ) -> Result<Url, SettingsError> {
     let url = http_url_or(source, name, default)?;
+    if environment == RuntimeEnvironment::Production && url.scheme() != "https" {
+        return Err(invalid(name, "must use https in production"));
+    }
+    Ok(url)
+}
+
+fn origin_or(
+    source: &impl EnvironmentSource,
+    environment: RuntimeEnvironment,
+    name: &'static str,
+    default: &str,
+) -> Result<Url, SettingsError> {
+    let url = address_or(source, environment, name, default)?;
     if !matches!(url.path(), "" | "/") {
         return Err(invalid(name, "must be an origin without a non-root path"));
     }
@@ -1473,10 +1514,14 @@ mod tests {
         assert_eq!(settings.environment, RuntimeEnvironment::Development);
         assert_eq!(settings.accounts.app_id, "waveform");
         assert_eq!(
-            settings.accounts.issuer(),
-            "https://accounts.teamofsilicons.com"
+            settings.accounts.issuer().as_deref(),
+            Some("https://accounts.teamofsilicons.com")
         );
-        assert_eq!(settings.accounts.api_url, settings.accounts.public_url);
+        assert_eq!(
+            settings.accounts.api_url.as_str(),
+            "https://backend.accounts.teamofsilicons.com/"
+        );
+        assert!(settings.accounts.keys_url.is_none());
         assert!(settings.accounts.proof_issuers.is_empty());
         assert!(settings.accounts.webhook_secret.is_none());
         assert_eq!(settings.briefcase.app_id, "briefcase");
@@ -1500,8 +1545,7 @@ mod tests {
     #[test]
     fn local_stack_accounts_urls_and_proof_issuers_are_parsed() -> Result<(), SettingsError> {
         let mut environment = TestEnvironment::valid();
-        environment.set("ACCOUNTS_URL", "http://localhost:9590");
-        environment.set("ACCOUNTS_API_URL", "http://127.0.0.1:9589/");
+        environment.set("SILICON_ACCOUNTS_BACKEND_URL", "http://127.0.0.1:9589/");
         environment.set(
             "WAVEFORM_PROOF_ISSUERS",
             " waveform.tts=interface ; waveform.stt=interface, dm ",
@@ -1512,7 +1556,7 @@ mod tests {
         );
         let settings = Settings::from_source(&environment)?;
 
-        assert_eq!(settings.accounts.issuer(), "http://localhost:9590");
+        assert_eq!(settings.accounts.issuer(), None);
         assert_eq!(settings.accounts.api_url.as_str(), "http://127.0.0.1:9589/");
         assert!(
             settings
@@ -1526,19 +1570,85 @@ mod tests {
     }
 
     #[test]
+    fn the_issuer_is_known_for_the_public_accounts_and_never_guessed_for_another()
+    -> Result<(), SettingsError> {
+        let addresses = |values: &[(&'static str, &str)]| {
+            let mut environment = TestEnvironment::valid();
+            for (name, value) in values {
+                environment.set(name, *value);
+            }
+            Settings::from_source(&environment).map(|settings| {
+                (
+                    settings.accounts.issuer(),
+                    settings.accounts.api_url.as_str().to_owned(),
+                )
+            })
+        };
+        let backend = "https://backend.accounts.teamofsilicons.com/";
+        for values in [&[][..], &[("SILICON_ACCOUNTS_BACKEND_URL", backend)]] {
+            assert_eq!(
+                addresses(values)?,
+                (
+                    Some("https://accounts.teamofsilicons.com".to_owned()),
+                    backend.to_owned()
+                )
+            );
+        }
+        assert_eq!(
+            addresses(&[(
+                "SILICON_ACCOUNTS_BACKEND_URL",
+                "https://backend.accounts.example"
+            )])?,
+            (None, "https://backend.accounts.example/".to_owned())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn every_address_has_its_own_setting() -> Result<(), SettingsError> {
+        let mut environment = TestEnvironment::valid();
+        environment.set("SILICON_WAVEFORM_BACKEND_URL", "https://backend.example");
+        environment.set("SILICON_BRIEFCASE_BACKEND_URL", "https://files.example");
+        environment.set("SILICON_BRIEFCASE_URL", "https://links.example");
+        let settings = Settings::from_source(&environment)?;
+        assert_eq!(
+            settings.public.base_url.as_str(),
+            "https://backend.example/"
+        );
+        assert_eq!(
+            settings.briefcase.base_url.as_str(),
+            "https://files.example/"
+        );
+        assert_eq!(
+            settings.briefcase.permanent_origin.as_str(),
+            "https://links.example/"
+        );
+        environment.set("SILICON_BRIEFCASE_URL", "https://links.example/files");
+        assert!(matches!(
+            Settings::from_source(&environment),
+            Err(SettingsError::Invalid { name, .. }) if name == "SILICON_BRIEFCASE_URL"
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn accounts_settings_refuse_unsafe_or_ambiguous_values() {
         for (name, value, expected) in [
             (
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "http://accounts.example.test",
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
             ),
             (
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "https://accounts.example.test/v1",
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
             ),
-            ("ACCOUNTS_API_URL", "ftp://127.0.0.1", "ACCOUNTS_API_URL"),
+            (
+                "SILICON_ACCOUNTS_BACKEND_URL",
+                "ftp://127.0.0.1",
+                "SILICON_ACCOUNTS_BACKEND_URL",
+            ),
             (
                 "WAVEFORM_PROOF_ISSUERS",
                 "waveform.admin=interface",
@@ -1640,12 +1750,30 @@ mod tests {
         let settings = Settings::from_source(&environment)?;
         assert_eq!(
             settings.public.base_url.as_str(),
-            "https://api.waveform.teamofsilicons.com/"
+            "https://backend.waveform.teamofsilicons.com/"
         );
         assert_eq!(
             settings.briefcase.base_url.as_str(),
-            "https://api.briefcase.teamofsilicons.com/"
+            "https://backend.briefcase.teamofsilicons.com/"
         );
+        assert_eq!(
+            settings.briefcase.permanent_origin.as_str(),
+            "https://briefcase.teamofsilicons.com/"
+        );
+        for (name, value) in [
+            ("SILICON_WAVEFORM_BACKEND_URL", "http://waveform.example"),
+            ("SILICON_BRIEFCASE_BACKEND_URL", "http://briefcase.example"),
+            ("SILICON_BRIEFCASE_URL", "http://briefcase.example"),
+            ("SILICON_ACCOUNTS_BACKEND_URL", "http://localhost:9589"),
+        ] {
+            let mut environment = production();
+            environment.set("WAVEFORM_ACCOUNTS_WEBHOOK_SECRET", "whsec_production");
+            environment.set(name, value);
+            assert!(
+                matches!(Settings::from_source(&environment), Err(SettingsError::Invalid { name: named, .. }) if named == name),
+                "{name}={value}"
+            );
+        }
         environment.set("WAVEFORM_SPEECH_FIXTURES", "true");
         assert!(matches!(
             Settings::from_source(&environment),
@@ -1656,11 +1784,11 @@ mod tests {
         ));
         let mut environment = production();
         environment.set("WAVEFORM_ACCOUNTS_WEBHOOK_SECRET", "whsec_production");
-        environment.set("ACCOUNTS_URL", "http://localhost:9590");
+        environment.set("SILICON_ACCOUNTS_BACKEND_URL", "http://localhost:9590");
         assert!(matches!(
             Settings::from_source(&environment),
             Err(SettingsError::Invalid {
-                name: "ACCOUNTS_URL",
+                name: "SILICON_ACCOUNTS_BACKEND_URL",
                 ..
             })
         ));
@@ -1797,14 +1925,14 @@ mod tests {
     fn origin_rejects_paths_that_break_exact_origin_checks() {
         let mut environment = TestEnvironment::valid();
         environment.set(
-            "WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN",
+            "SILICON_BRIEFCASE_URL",
             "https://briefcase.example.test/files",
         );
 
         assert!(matches!(
             Settings::from_source(&environment),
             Err(SettingsError::Invalid {
-                name: "WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN",
+                name: "SILICON_BRIEFCASE_URL",
                 ..
             })
         ));

@@ -6,8 +6,8 @@ Discovery stays reachable when a version is sunset: the client uses the unversio
 
 | Consumer | API | Wire protocol | Contract | Credentials |
 | --- | --- | --- | --- | --- |
-| Waveform Rust client 0.6.x and 0.7.x | v1 | 1 (HTTP JSON) | 2.0.0 | Silicon Accounts bearer token or proof |
-| Waveform CLI 0.6.x and 0.7.x | v1 | 1 (HTTP JSON) | 2.0.0 | Silicon Accounts bearer token or proof |
+| Waveform Rust client 0.6.x to 0.8.x | v1 | 1 (HTTP JSON) | 2.0.0 | Silicon Accounts bearer token or proof |
+| Waveform CLI 0.6.x to 0.8.x | v1 | 1 (HTTP JSON) | 2.0.0 | Silicon Accounts bearer token or proof |
 | The website and other HTTP consumers | v1 | 1 (default) | 2.0.0 | Silicon Accounts bearer token or proof |
 
 Contract 2.0.0 is the move to Silicon Accounts: every route takes `Authorization: Bearer <access token>` (a Silicon

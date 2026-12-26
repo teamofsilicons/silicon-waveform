@@ -53,7 +53,7 @@ test("cookies are httpOnly, SameSite=Lax, named after the app, and __Host- over 
   clearSession(cleared);
   assert.match(cleared.headers.get("set-cookie") ?? "", /waveform_session=;.*Max-Age=0/i);
 
-  applyTestEnv({ PUBLIC_URL: "https://waveform.example" });
+  applyTestEnv({ SILICON_WAVEFORM_URL: "https://waveform.example" });
   try {
     assert.equal(sessionCookieName(), "__Host-waveform_session");
     const secure = NextResponse.next();

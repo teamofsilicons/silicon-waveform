@@ -367,7 +367,7 @@ impl SignInError {
                     app.as_deref().unwrap_or("another app")
                 ),
                 SltRefusal::Unknown => format!(
-                    "Pass the whole token, and sign in at the Silicon Accounts that minted it (ACCOUNTS_URL or --accounts-url). {fresh}"
+                    "Pass the whole token, and sign in at the Silicon Accounts that minted it (--accounts-backend-url or SILICON_ACCOUNTS_BACKEND_URL). {fresh}"
                 ),
                 SltRefusal::NotAShortLivedToken => format!(
                     "Pass a short-lived token (slt_…), not an access or refresh token. {fresh}"
@@ -390,12 +390,12 @@ impl SignInError {
                 "Run `{CARBON_SIGN_IN}` again and approve the new code within 10 minutes."
             ),
             Self::NotEnabled { grant, .. } => format!(
-                "Waveform's sign-in setup at this Silicon Accounts must allow {grant} (device_flow and public_client). Check ACCOUNTS_URL / --accounts-url: it must be the Silicon Accounts this Waveform uses."
+                "Waveform's sign-in setup at this Silicon Accounts must allow {grant} (device_flow and public_client). Check --accounts-backend-url / SILICON_ACCOUNTS_BACKEND_URL: it must be the Silicon Accounts this Waveform uses."
             ),
             Self::Accounts { hint, .. } => hint.clone().unwrap_or_else(|| {
                 "Retry; if it keeps failing, report it with `waveform report`.".into()
             }),
-            Self::Transport { .. } => "Check the network and the Silicon Accounts URL (ACCOUNTS_URL or --accounts-url), then retry.".into(),
+            Self::Transport { .. } => "Check the network and the Silicon Accounts address (--accounts-backend-url or SILICON_ACCOUNTS_BACKEND_URL), then retry.".into(),
         }
     }
 
@@ -494,7 +494,10 @@ fn from_body(status: u16, body: &[u8], grant: Grant) -> SignInError {
         message: format!(
             "Silicon Accounts answered HTTP {status} without an error body this client understands."
         ),
-        hint: Some("Check that ACCOUNTS_URL points at Silicon Accounts, then retry.".into()),
+        hint: Some(
+            "Check that SILICON_ACCOUNTS_BACKEND_URL points at Silicon Accounts, then retry."
+                .into(),
+        ),
     }
 }
 
@@ -519,8 +522,10 @@ impl std::fmt::Debug for SignIn {
 }
 
 impl SignIn {
-    /// Signs in to Waveform (`client_id` `waveform`) at a Silicon Accounts origin
-    /// (`https://…`, or `http://` for this machine only).
+    /// Signs in to Waveform (`client_id` `waveform`) at a Silicon Accounts backend
+    /// (`https://…`, or `http://` for this machine only), normally
+    /// [`crate::DEFAULT_ACCOUNTS_BACKEND_URL`]. Tokens belong to the Silicon Accounts that
+    /// issued them: never refresh or revoke them at another one.
     ///
     /// # Errors
     /// An invalid Silicon Accounts URL.
@@ -742,7 +747,7 @@ impl SignIn {
                 status: None,
                 code: "unexpected_response".into(),
                 message: format!("Silicon Accounts answered the exchange with a body this client does not understand: {error}."),
-                hint: Some("Check that ACCOUNTS_URL points at Silicon Accounts, then sign in again with a fresh token.".into()),
+                hint: Some("Check that SILICON_ACCOUNTS_BACKEND_URL points at Silicon Accounts, then sign in again with a fresh token.".into()),
             })?;
         Tokens::from_response(response, received)
     }
@@ -804,7 +809,10 @@ impl SignIn {
         url.path_segments_mut()
             .map_err(|()| SignInError::Configuration {
                 message: "The Silicon Accounts URL cannot carry a path.".into(),
-                hint: "Use an origin such as https://accounts.teamofsilicons.com.".into(),
+                hint: format!(
+                    "Use an origin such as {}.",
+                    crate::DEFAULT_ACCOUNTS_BACKEND_URL
+                ),
             })?
             .pop_if_empty()
             .extend(path);

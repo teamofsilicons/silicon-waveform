@@ -20,7 +20,7 @@
 //! use silicon_waveform_client::{Auth, Client, ExposeSecret as _, TtsRequest, signin::SignIn};
 //!
 //! // A Silicon mints a short-lived token with `silicon-accounts login --app waveform -q`.
-//! let sign_in = SignIn::new(silicon_waveform_client::DEFAULT_ACCOUNTS_URL)?;
+//! let sign_in = SignIn::new(silicon_waveform_client::DEFAULT_ACCOUNTS_BACKEND_URL)?;
 //! let tokens = sign_in.exchange_slt("slt_…").await?;
 //! println!("signed in as {}", tokens.account.label());
 //!
@@ -37,6 +37,7 @@
 //! exactly why Silicon Accounts refused ([`signin::SignInError`]).
 
 mod client;
+mod endpoints;
 mod error;
 pub mod signin;
 /// Retired no-ops: Waveform records no telemetry.
@@ -46,6 +47,9 @@ mod tts_options;
 mod types;
 
 pub use client::{Auth, Client};
+pub use endpoints::{
+    DEFAULT_ACCOUNTS_BACKEND_URL, DEFAULT_ACCOUNTS_URL, DEFAULT_API_URL, DOCS_URL,
+};
 pub use error::{ApiError, Error, Result};
 pub use secrecy::{ExposeSecret, SecretString};
 pub use tts_options::{
@@ -56,12 +60,6 @@ pub use types::*;
 /// Waveform's app id at Silicon Accounts. It is also the `client_id` of Waveform's public
 /// client (this package and the CLI) and the `receiving_app` of proofs sent to Waveform.
 pub const APP_ID: &str = "waveform";
-/// The production Waveform API origin.
-pub const DEFAULT_API_URL: &str = "https://api.waveform.teamofsilicons.com";
-/// The production Silicon Accounts origin.
-pub const DEFAULT_ACCOUNTS_URL: &str = "https://accounts.teamofsilicons.com";
-/// Waveform's documentation.
-pub const DOCS_URL: &str = "https://docs.waveform.teamofsilicons.com";
 /// Waveform's source repository (open for issues and pull requests).
 pub const REPOSITORY_URL: &str = "https://github.com/teamofsilicons/silicon-waveform";
 /// How a Carbon signs the CLI in (device flow in the browser).
@@ -108,7 +106,7 @@ mod lib_tests {
             ("http://127.8.0.1", true),
             ("http://[::1]:4161", true),
             ("http://10.0.0.2", false),
-            ("http://api.waveform.teamofsilicons.com", false),
+            ("http://backend.waveform.teamofsilicons.com", false),
             ("http://localhost.example.com", false),
         ] {
             assert_eq!(

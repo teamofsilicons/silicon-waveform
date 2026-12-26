@@ -16,7 +16,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use sha2::{Digest as _, Sha256};
 use silicon_accounts_client::{
     AccountSummary, AccountsClient, AppClient, Claims, Error as ClientError, IssueUserVerification,
-    IssuedProof, Jwks, ProofRef, ProofVerification, TokenError, VerifyOptions,
+    IssuedProof, Jwks, OidcDiscovery, ProofRef, ProofVerification, TokenError, VerifyOptions,
 };
 use tokio::sync::RwLock;
 
@@ -111,11 +111,76 @@ struct LookupBudget {
     sweep: u32,
 }
 
+/// Completes settings that name only the backend of a Silicon Accounts: reads its issuer and
+/// where its signing keys are from `/.well-known/openid-configuration` there. Settings that
+/// already know the issuer are returned as they are, without a request.
+///
+/// # Errors
+///
+/// Says what is wrong when the backend does not answer with a usable document.
+pub async fn discover(settings: &AccountsSettings) -> Result<AccountsSettings, String> {
+    if settings.public_url.is_some() {
+        return Ok(settings.clone());
+    }
+    let mut address = settings.api_url.clone();
+    address.set_path("/.well-known/openid-configuration");
+    let failed = |reason: &str| {
+        format!(
+            "{address} did not say who issues this Silicon Accounts' tokens: {reason}. \
+             Check SILICON_ACCOUNTS_BACKEND_URL."
+        )
+    };
+    let document: OidcDiscovery = async {
+        reqwest::Client::builder()
+            .timeout(settings.timeout)
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent(USER_AGENT)
+            .build()?
+            .get(address.clone())
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await
+    }
+    .await
+    .map_err(|error: reqwest::Error| {
+        failed(&match error.status() {
+            Some(status) => format!("it answered HTTP {status}"),
+            None if error.is_timeout() => "it did not answer in time".to_owned(),
+            None if error.is_decode() => "the answer is not an OpenID configuration".to_owned(),
+            None => "it could not be reached".to_owned(),
+        })
+    })?;
+    // Plain http is accepted for the rest only where it was accepted for the backend itself:
+    // a loopback host outside production.
+    let secure = |url: &url::Url| {
+        url.scheme() == "https"
+            || (url.scheme() == "http"
+                && settings.api_url.scheme() == "http"
+                && crate::domain::media::is_loopback_host(url))
+    };
+    let issuer = url::Url::parse(&document.issuer)
+        .ok()
+        .filter(|url| secure(url) && url.origin().ascii_serialization() == document.issuer)
+        .ok_or_else(|| failed("its `issuer` is not an https origin"))?;
+    let keys_url = url::Url::parse(&document.jwks_uri)
+        .ok()
+        .filter(secure)
+        .ok_or_else(|| failed("its `jwks_uri` is not an https address"))?;
+    Ok(AccountsSettings {
+        public_url: Some(issuer),
+        keys_url: Some(keys_url),
+        ..settings.clone()
+    })
+}
+
 /// Shared, cheap-to-clone handle to Silicon Accounts for Waveform's app.
 pub struct AccountsGateway {
     client: AccountsClient,
     http: reqwest::Client,
     api_url: url::Url,
+    keys_url: Option<url::Url>,
     app_id: String,
     app_secret: SecretString,
     issuer: String,
@@ -143,6 +208,9 @@ impl AccountsGateway {
     ///
     /// Returns a redacted reason when the client cannot be constructed.
     pub fn new(settings: &AccountsSettings) -> Result<Self, &'static str> {
+        let issuer = settings
+            .issuer()
+            .ok_or("the issuer of this Silicon Accounts is not known yet")?;
         // Configuration already refused plain http for anything but loopback hosts.
         let insecure = settings.api_url.scheme() == "http";
         let client = AccountsClient::builder()
@@ -164,9 +232,10 @@ impl AccountsGateway {
             client,
             http,
             api_url: settings.api_url.clone(),
+            keys_url: settings.keys_url.clone(),
             app_id: settings.app_id.clone(),
             app_secret: settings.app_secret.clone(),
-            issuer: settings.issuer(),
+            issuer,
             timeout: settings.timeout,
             jwks: RwLock::new(JwksState::default()),
             introspections: Mutex::new(HashMap::new()),
@@ -207,6 +276,15 @@ impl AccountsGateway {
             .map_err(|_| AccountsError::Timeout)
     }
 
+    /// The published signing keys, from the address Silicon Accounts gave for them.
+    async fn fetch_keys(&self) -> Option<Jwks> {
+        let Some(url) = &self.keys_url else {
+            return self.client.jwks().await.ok();
+        };
+        let response = self.http.get(url.clone()).send().await.ok()?;
+        response.error_for_status().ok()?.json().await.ok()
+    }
+
     async fn key_set(&self, unknown_kid: bool) -> Result<Arc<Jwks>, AccountsError> {
         {
             let state = self.jwks.read().await;
@@ -232,8 +310,8 @@ impl AccountsGateway {
         if unknown_kid {
             state.last_forced = Some(Instant::now());
         }
-        match self.bounded(self.client.jwks()).await {
-            Ok(Ok(keys)) => {
+        match tokio::time::timeout(self.timeout, self.fetch_keys()).await {
+            Ok(Some(keys)) => {
                 let keys = Arc::new(keys);
                 state.keys = Some(keys.clone());
                 state.fetched_at = Some(Instant::now());

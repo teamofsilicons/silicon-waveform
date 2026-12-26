@@ -4,7 +4,7 @@ use wiremock::{
     matchers::{header, header_exists, method, path},
 };
 
-use super::{AccountsGateway, Lookup, LookupPurpose, ProofError};
+use super::{AccountsGateway, Lookup, LookupPurpose, ProofError, discover};
 use crate::{
     application::ports::AccountsError,
     domain::auth::AuthFailure,
@@ -58,6 +58,105 @@ async fn access_tokens_are_verified_locally_with_exact_failures() -> TestResult 
         gateway.verify_access_token(&forged).await,
         Err(AccountsError::Rejected(AuthFailure::InvalidToken))
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_backend_alone_is_enough_to_find_the_issuer_and_the_keys() -> TestResult {
+    let accounts = TestAccounts::start().await;
+    let mut settings = accounts.settings("");
+    // Nothing to read when the issuer is configured.
+    let known = discover(&settings).await?;
+    assert_eq!(known.issuer(), settings.issuer());
+    assert!(known.keys_url.is_none());
+
+    // Only the backend is configured: no gateway until the issuer is known.
+    settings.public_url = None;
+    assert!(AccountsGateway::new(&settings).is_err());
+    let keys = wiremock::MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/signing-keys"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({"keys":[accounts.key.jwk()]})),
+        )
+        .expect(1)
+        .mount(&keys)
+        .await;
+    let issuer = "https://accounts.example";
+    Mock::given(method("GET"))
+        .and(path("/.well-known/openid-configuration"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "issuer": issuer,
+            "authorization_endpoint": format!("{issuer}/authorize"),
+            "token_endpoint": format!("{}/v1/oauth/token", accounts.server.uri()),
+            "jwks_uri": format!("{}/signing-keys", keys.uri()),
+        })))
+        .mount(&accounts.server)
+        .await;
+    let found = discover(&settings).await?;
+    assert_eq!(found.issuer().as_deref(), Some(issuer));
+    assert_eq!(found.api_url, settings.api_url);
+    let gateway = AccountsGateway::new(&found)?;
+    let mut claims = accounts.claims("zQo", "carbon", "c:ada");
+    claims["iss"] = json!(issuer);
+    gateway
+        .verify_access_token(&accounts.key.sign(&claims))
+        .await?;
+    // The backend address is not an issuer.
+    assert_eq!(
+        gateway
+            .verify_access_token(&accounts.token("zQo", "carbon", "c:ada"))
+            .await,
+        Err(AccountsError::Rejected(AuthFailure::WrongIssuer))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_backend_that_does_not_name_a_safe_issuer_stops_the_start() -> TestResult {
+    for (status, issuer, jwks_uri, expected) in [
+        (
+            404,
+            "https://a.example",
+            "https://a.example/keys",
+            "HTTP 404",
+        ),
+        (
+            200,
+            "http://a.example",
+            "https://a.example/keys",
+            "`issuer`",
+        ),
+        (
+            200,
+            "https://a.example/x",
+            "https://a.example/keys",
+            "`issuer`",
+        ),
+        (
+            200,
+            "https://a.example",
+            "http://a.example/keys",
+            "`jwks_uri`",
+        ),
+    ] {
+        let accounts = TestAccounts::start().await;
+        let mut settings = accounts.settings("");
+        settings.public_url = None;
+        Mock::given(method("GET"))
+            .and(path("/.well-known/openid-configuration"))
+            .respond_with(ResponseTemplate::new(status).set_body_json(json!({
+                "issuer": issuer, "authorization_endpoint": "a", "token_endpoint": "t",
+                "jwks_uri": jwks_uri,
+            })))
+            .mount(&accounts.server)
+            .await;
+        let error = discover(&settings).await.err().unwrap_or_default();
+        assert!(
+            error.contains(expected) && error.contains("SILICON_ACCOUNTS_BACKEND_URL"),
+            "{issuer} {jwks_uri}: {error}"
+        );
+    }
     Ok(())
 }
 

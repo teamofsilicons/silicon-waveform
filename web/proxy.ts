@@ -13,15 +13,15 @@
  */
 import { NextResponse, type NextRequest } from "next/server";
 import { appConfig } from "./lib/app.config";
+import { accountsPublic } from "./lib/server/accounts";
 import { EnvError, serverEnv, type ServerEnv } from "./lib/server/env";
 import { freshSession } from "./lib/server/fresh";
 import { clearSession, clientHeaders, readSession, sealSession, sessionCookieName, writeSession } from "./lib/server/session";
 
 const isDev = process.env.NODE_ENV === "development";
-const IRIS = "https://iris.teamofsilicons.com";
 
-function contentSecurityPolicy(nonce: string, env: ServerEnv): string {
-  const images = [...new Set([env.accountsUrl, IRIS, ...env.extraImgOrigins])].join(" ");
+function contentSecurityPolicy(nonce: string, env: ServerEnv, accounts: string | null): string {
+  const images = [...new Set([...(accounts ? [accounts] : []), new URL(env.accountsApiUrl).origin, env.irisUrl, ...env.extraImgOrigins])].join(" ");
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
@@ -29,7 +29,7 @@ function contentSecurityPolicy(nonce: string, env: ServerEnv): string {
     `img-src 'self' data: blob: ${images}`,
     "font-src 'self' data:",
     "connect-src 'self'",
-    `media-src 'self' blob: https://briefcase.teamofsilicons.com ${env.extraImgOrigins.join(" ")}`,
+    `media-src 'self' blob: ${env.extraImgOrigins.join(" ")}`,
     "object-src 'none'",
     "frame-ancestors 'none'",
     "form-action 'self'",
@@ -66,7 +66,7 @@ export async function proxy(request: NextRequest) {
     response = NextResponse.redirect(new URL(`/auth/sign-in?return_to=${encodeURIComponent(here)}`, request.url), 307);
   } else {
     const nonce = btoa(crypto.randomUUID());
-    const csp = contentSecurityPolicy(nonce, env);
+    const csp = contentSecurityPolicy(nonce, env, await accountsPublic(env).then(accounts => accounts.origin, () => null));
     // The render sees the refreshed (or cleared) session as if the browser had sent it.
     if (state.kind === "fresh" && state.rotated) request.cookies.set(sessionCookieName(), sealSession(state.session));
     if (state.kind === "signed_out" && state.clear) request.cookies.delete(sessionCookieName());

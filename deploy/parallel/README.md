@@ -1,5 +1,9 @@
 # Parallel Accounts production service
 
+> A record of the 2026-10-10 rollout, with the addresses of that day. The backend now belongs at
+> `backend.waveform.teamofsilicons.com` ([`deploy/shared-server`](../shared-server/README.md)) and the pages on Vercel, so
+> the scripts that installed the website here are gone.
+
 The 2026-10-10 release creates an independent Accounts service. Existing IAM Silicons, credentials, workers and resources stay on the old `backend.waveform.teamofsilicons.com` service. No IAM principal is enrolled or adopted. New Accounts resources live only in the new store.
 
 - New public API: `https://api.waveform.teamofsilicons.com`.

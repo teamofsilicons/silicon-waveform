@@ -102,7 +102,7 @@ test("an access token in its last 30 seconds is refreshed first, and the new ses
   restore = mock.restore;
   const response = await GET(new NextRequest("http://127.0.0.1:4260/api/v1/me", { headers: { cookie: cookieFor(session({ ae: Date.now() + 10_000, rt: "sar_due" })) } }));
   assert.equal(response.status, 200);
-  assert.deepEqual(mock.calls.map(call => call.url), ["http://127.0.0.1:9589/v1/oauth/token", "http://127.0.0.1:4261/v1/me"]);
+  assert.deepEqual(mock.calls.map(call => call.url), ["https://backend.accounts.teamofsilicons.com/v1/oauth/token", "http://127.0.0.1:4261/v1/me"]);
   assert.equal(new Headers(mock.calls[1]!.init.headers).get("authorization"), "Bearer eyJ.access-2.sig");
   assert.match(response.headers.get("set-cookie") ?? "", /^waveform_session=v1\./);
 });

@@ -77,6 +77,8 @@ async fn help_is_a_complete_tree_and_every_branch_explains_itself() {
         ["storage", "revoke"],
         ["config", "show"],
         ["config", "home"],
+        ["config", "accounts-backend-url"],
+        ["config", "waveform-backend-url"],
     ] {
         let output = home.run(&[nested[0], nested[1], "--help"], None).await;
         assert!(output.status.success(), "{nested:?} --help failed");
@@ -134,7 +136,8 @@ async fn discovery_answers_in_an_empty_environment_with_the_exact_shapes() {
         json!({
             "app_id": "waveform",
             "accounts_url": "https://accounts.teamofsilicons.com",
-            "api_url": "https://api.waveform.teamofsilicons.com",
+            "accounts_backend_url": "https://backend.accounts.teamofsilicons.com",
+            "api_url": "https://backend.waveform.teamofsilicons.com",
             "docs_url": "https://docs.waveform.teamofsilicons.com",
             "version": env!("CARGO_PKG_VERSION"),
             "proof_scopes": ["waveform.tts", "waveform.stt"],
@@ -173,8 +176,8 @@ async fn discovery_reports_the_configured_origins() {
     let home = Home::new();
     let mut command = home.command();
     command
-        .env("WAVEFORM_URL", "http://127.0.0.1:4161/")
-        .env("ACCOUNTS_URL", "http://localhost:9590/");
+        .env("SILICON_WAVEFORM_BACKEND_URL", "http://127.0.0.1:4161/")
+        .env("SILICON_ACCOUNTS_BACKEND_URL", "http://localhost:9590/");
     let value = json_out(&home.run_with(command, &["accounts", "--json"], None).await);
     assert_eq!(value["api_url"], "http://127.0.0.1:4161");
     assert_eq!(value["accounts_url"], "http://localhost:9590");
@@ -182,12 +185,127 @@ async fn discovery_reports_the_configured_origins() {
     let value = json_out(
         &home
             .run(
-                &["--url", "https://waveform.example", "accounts", "--json"],
+                &[
+                    "--waveform-backend-url",
+                    "https://waveform.example",
+                    "accounts",
+                    "--json",
+                ],
                 None,
             )
             .await,
     );
     assert_eq!(value["api_url"], "https://waveform.example");
+}
+
+#[tokio::test]
+async fn a_backend_comes_from_the_flag_then_the_environment_then_the_saved_setting() {
+    for (setting, field, name, retired, default) in [
+        (
+            "accounts-backend-url",
+            "accounts_backend_url",
+            "SILICON_ACCOUNTS_BACKEND_URL",
+            "ACCOUNTS_URL",
+            "https://backend.accounts.teamofsilicons.com",
+        ),
+        (
+            "waveform-backend-url",
+            "api_url",
+            "SILICON_WAVEFORM_BACKEND_URL",
+            "WAVEFORM_URL",
+            "https://backend.waveform.teamofsilicons.com",
+        ),
+    ] {
+        let home = Home::new();
+        let shown = async |variables: &[(&str, &str)], flags: &[&str]| {
+            let mut command = home.command();
+            command.envs(variables.iter().copied());
+            let args = [flags, &["accounts", "--json"][..]].concat();
+            json_out(&home.run_with(command, &args, None).await)[field].clone()
+        };
+        assert_eq!(shown(&[], &[]).await, default);
+
+        // Another setting is kept next to it, and an unsafe address is never saved.
+        let elsewhere = Home::new();
+        let state = elsewhere.root.to_str().unwrap();
+        assert!(
+            home.run(&["config", "home", state], None)
+                .await
+                .status
+                .success()
+        );
+        let refused = home
+            .run(&["config", setting, "http://backend.example"], None)
+            .await;
+        assert_eq!(refused.status.code(), Some(2));
+        assert_eq!(shown(&[], &[]).await, default);
+        let saved = json_out(
+            &home
+                .run(
+                    &["config", setting, "https://saved.example/", "--json"],
+                    None,
+                )
+                .await,
+        );
+        assert_eq!(saved["address"], "https://saved.example");
+        assert_eq!(shown(&[], &[]).await, "https://saved.example");
+        let config = json_out(&home.run(&["config", "show", "--json"], None).await);
+        assert!(
+            config["state_dir"]
+                .as_str()
+                .unwrap()
+                .starts_with(fs::canonicalize(&elsewhere.root).unwrap().to_str().unwrap()),
+            "{config}"
+        );
+
+        let set = (name, "https://environment.example");
+        assert_eq!(shown(&[set], &[]).await, "https://environment.example");
+        assert_eq!(shown(&[(name, "")], &[]).await, "https://saved.example");
+        let flag = format!("--{setting}");
+        assert_eq!(
+            shown(&[set], &[&flag, "https://flag.example"]).await,
+            "https://flag.example"
+        );
+        // The variable's earlier name is not read, and the CLI says so.
+        let mut command = home.command();
+        command.env(retired, "https://retired.example");
+        let output = home
+            .run_with(command, &["config", "show", "--json"], None)
+            .await;
+        assert!(text(&output).contains(&format!("{retired} is set but ignored: use {name}")));
+        assert_eq!(
+            shown(&[(retired, "https://retired.example")], &[]).await,
+            "https://saved.example"
+        );
+
+        assert!(
+            home.run(&["config", setting, "--default"], None)
+                .await
+                .status
+                .success()
+        );
+        assert_eq!(shown(&[], &[]).await, default);
+    }
+}
+
+#[tokio::test]
+async fn a_sign_in_from_before_the_address_change_is_not_used_and_says_why() {
+    let home = Home::new();
+    fs::create_dir_all(home.state_dir()).unwrap();
+    let old = home
+        .state_dir()
+        .join("accounts-session-0000000000000000.json");
+    fs::write(
+        &old,
+        json!({"accounts_url": "https://accounts.teamofsilicons.com"}).to_string(),
+    )
+    .unwrap();
+    let status = json_out(&home.run(&["login", "status", "--json"], None).await);
+    assert_eq!(status["authenticated"], false);
+    assert_eq!(status["reason"], "signed_in_elsewhere");
+    let shown = text(&home.run(&["login", "status"], None).await);
+    assert!(shown.contains("sign in once more"), "{shown}");
+    assert!(old.is_file(), "nothing is deleted");
 }
 
 #[tokio::test]

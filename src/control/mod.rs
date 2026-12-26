@@ -96,7 +96,10 @@ impl ControlState {
             mail: reporting::Mail::from_env()?,
             pool,
             app_id: settings.accounts.app_id.clone(),
-            accounts_url: settings.accounts.issuer(),
+            accounts_url: settings
+                .accounts
+                .issuer()
+                .ok_or("the issuer of this Silicon Accounts is not known yet")?,
             public_url: settings.public.base_url.clone(),
             authenticator,
             storage_proofs,

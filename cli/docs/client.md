@@ -14,10 +14,10 @@ for a password, never needs an app secret, and never stores anything: you decide
 `signin::SignIn` uses Waveform's app id (`waveform`) as `client_id`, with no secret.
 
 ```rust,no_run
-use silicon_waveform_client::{DEFAULT_ACCOUNTS_URL, signin::{DeviceProgress, SignIn}};
+use silicon_waveform_client::{DEFAULT_ACCOUNTS_BACKEND_URL, signin::{DeviceProgress, SignIn}};
 # async fn carbon() -> Result<(), Box<dyn std::error::Error>> {
 // A Carbon: the device flow. Show the code and the page, then wait for approval.
-let sign_in = SignIn::new(DEFAULT_ACCOUNTS_URL)?;
+let sign_in = SignIn::new(DEFAULT_ACCOUNTS_BACKEND_URL)?;
 let device = sign_in.start_device(Some("my tool")).await?;
 println!("Open {} and confirm the code {}", device.browser_url(), device.user_code);
 let tokens = sign_in.wait_for_device(&device, |progress| {
@@ -28,10 +28,10 @@ println!("signed in as {}", tokens.account.label());
 ```
 
 ```rust,no_run
-# use silicon_waveform_client::{DEFAULT_ACCOUNTS_URL, signin::SignIn};
+# use silicon_waveform_client::{DEFAULT_ACCOUNTS_BACKEND_URL, signin::SignIn};
 # async fn silicon(slt: &str) -> Result<(), Box<dyn std::error::Error>> {
 // A Silicon: exchange the short-lived token from `silicon-accounts login --app waveform -q`.
-let tokens = SignIn::new(DEFAULT_ACCOUNTS_URL)?.exchange_slt(slt).await?;
+let tokens = SignIn::new(DEFAULT_ACCOUNTS_BACKEND_URL)?.exchange_slt(slt).await?;
 # Ok(()) }
 ```
 

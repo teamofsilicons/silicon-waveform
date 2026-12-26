@@ -102,8 +102,9 @@ impl TestAccounts {
     pub fn settings(&self, issuers: &str) -> AccountsSettings {
         let url = url::Url::parse(&self.server.uri()).expect("stub url");
         AccountsSettings {
-            public_url: url.clone(),
+            public_url: Some(url.clone()),
             api_url: url,
+            keys_url: None,
             app_id: "waveform".to_owned(),
             app_secret: SecretString::from(APP_SECRET.to_owned()),
             webhook_secret: Some(SecretString::from(WEBHOOK_SECRET.to_owned())),

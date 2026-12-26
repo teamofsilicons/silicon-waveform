@@ -40,7 +40,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const back = safeReturnPath(one(query.return_to) ?? appConfig.home);
   const session = await getSession();
   const start = `/auth/sign-in${back !== "/" ? `?return_to=${encodeURIComponent(back)}` : ""}`;
-  const accounts = accountsOrigin();
+  const accounts = await accountsOrigin();
 
   if (error === "access_denied") {
     return (

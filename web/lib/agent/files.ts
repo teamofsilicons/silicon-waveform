@@ -1,5 +1,5 @@
 /**
- * The public files every app serves, built from lib/app.config.ts and PUBLIC_URL at request time:
+ * The public files every app serves, built from lib/app.config.ts and SILICON_WAVEFORM_URL at request time:
  *
  *   robots.txt   the landing page is open to every crawler, answer engines named and welcome; the workspace, the
  *                sign-in routes and the API proxy are kept out

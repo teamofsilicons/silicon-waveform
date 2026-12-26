@@ -97,6 +97,9 @@ pub enum RuntimeError {
     /// Silicon Accounts settings could not be represented safely.
     #[error("failed to construct the Silicon Accounts client")]
     AccountsConfiguration,
+    /// The configured Silicon Accounts backend did not say who issues its tokens.
+    #[error("{0}")]
+    AccountsDiscovery(String),
     /// Briefcase adapter settings could not be represented safely.
     #[error("failed to construct the Briefcase adapter")]
     BriefcaseConfiguration,
@@ -153,7 +156,10 @@ pub async fn connect_and_migrate(settings: &Settings) -> Result<PgPool, RuntimeE
     Ok(pool)
 }
 
-async fn run(settings: Settings) -> Result<(), RuntimeError> {
+async fn run(mut settings: Settings) -> Result<(), RuntimeError> {
+    settings.accounts = super::accounts::discover(&settings.accounts)
+        .await
+        .map_err(RuntimeError::AccountsDiscovery)?;
     let provider_client = build_provider_client(&settings)?;
     let pool = connect_database(&settings).await?;
 

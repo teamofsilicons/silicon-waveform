@@ -239,7 +239,7 @@ impl AccountDirectory {
                 }
                 Ok(Lookup::NotFound) => {
                     tracing::warn!(
-                        "Silicon Accounts does not know an account Waveform holds; nothing was deleted (check ACCOUNTS_API_URL)"
+                        "Silicon Accounts does not know an account Waveform holds; nothing was deleted (check SILICON_ACCOUNTS_BACKEND_URL)"
                     );
                     self.note_unknown(&uuid).await?;
                     report.unknown += 1;
