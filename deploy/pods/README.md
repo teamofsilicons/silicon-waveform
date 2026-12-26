@@ -13,6 +13,8 @@ A pod is one running copy of the backend in its own small box. Kubernetes starts
 | [two-copies.sh](two-copies.sh) | Starts everything and runs all checks below |
 | [two_copies.py](two_copies.py) | The checks that several copies work as one |
 | [every_call.py](every_call.py) | Tries every API call, right and wrong. A call without a check here is a failure |
+| [measure.sh](measure.sh), [measure.py](measure.py) | Measures memory and speed of one copy |
+| [start.sh](start.sh) | What both scripts need first: Postgres and the settings of a copy |
 | [services.py](services.py), [waveform_test.py](waveform_test.py) | Stand-ins for Silicon Accounts, Briefcase, a speech provider and the mail service, and what the checks share |
 | [pod.yml](../../.github/workflows/pod.yml) | Runs all tests on GitHub for the branch `next/pods` |
 
