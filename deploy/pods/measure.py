@@ -37,7 +37,7 @@ def load(method, path):
     for one in clients:
         one.join()
     times.sort()
-    print(f"{method} {path}, {CLIENTS} at once: {len(times) / SECONDS:.0f} a second, half within {times[len(times) // 2] * 1000:.0f} ms, "
+    print(f"{len(times)} times {method} {path}, {CLIENTS} at once: {len(times) / SECONDS:.0f} a second, half within {times[len(times) // 2] * 1000:.0f} ms, "
           f"95 of 100 within {times[len(times) * 95 // 100] * 1000:.0f} ms, {len(wrong)} failed {sorted(set(wrong))}", flush=True)
 
 

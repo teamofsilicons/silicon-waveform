@@ -129,9 +129,18 @@ jobs:
         with:
           name: image
       - run: zstd -dc image.tar.zst | docker load
+      - name: Measure the push before this one, because another computer would give other numbers
+        if: github.event.action == 'synchronize'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git fetch --quiet --depth 1 origin "$BEFORE" && git worktree add ../before FETCH_HEAD
+          docker build --quiet -t waveform-before ../before
+          bash deploy/pods/measure.sh waveform-before quick | tee before.txt
+          echo "::notice::Before: $(tr '\n' '~' < before.txt | sed 's/~/%0A/g')"
       - run: |
           bash deploy/pods/measure.sh waveform-pods | tee result.txt
-          echo "::notice::$(tail -60 result.txt | tr '\n' '~' | sed 's/~/%0A/g')"
+          echo "::notice::$(tail -70 result.txt | tr '\n' '~' | sed 's/~/%0A/g')"
   passed: # the one check for `main` to require: a job that was skipped because another failed counts as passed on GitHub
     name: Backend checks
     needs: [changed, rust, image, copies]

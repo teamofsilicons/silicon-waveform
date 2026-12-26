@@ -1,7 +1,9 @@
 #!/bin/bash
 # Measures one copy: image size, idle memory and processor time, requests a second, and memory with large recordings.
 #
-#   bash deploy/pods/measure.sh [IMAGE]
+#   bash deploy/pods/measure.sh [IMAGE [quick]]
+#
+# With `quick` it leaves out the large recordings.
 #
 # It uses the same stand-ins as two-copies.sh, needs only Docker, and removes everything it started. The numbers depend on
 # the computer, so compare only runs on the same one.
@@ -21,10 +23,15 @@ copy 1 "${small[@]}" "${paid[@]}"; sleep 15
 before=$(cgroup cpu.stat | awk '/usage_usec/{print $2}'); sleep 60
 after=$(cgroup cpu.stat | awk '/usage_usec/{print $2}')
 echo "Idle: $(mb "$(cgroup memory.current)"), $(((after - before) / 1000)) ms of processor time in a minute, $(cgroup pids.current) threads"
-measure load GET /api/v1/jobs
-measure load GET /api/v1/me
-measure load POST /api/v1/tts
+for what in 'GET /api/v1/jobs' 'GET /api/v1/me' 'POST /api/v1/tts'; do
+  before=$(sql "SELECT pg_current_wal_insert_lsn()")
+  result=$(measure load $what)
+  echo "$result, $(($(sql "SELECT (pg_current_wal_insert_lsn() - '$before')::bigint") / ${result%% *})) bytes written by the database for each"
+done
 echo "Highest memory so far: $(mb "$(cgroup memory.peak)")"
+copy 1 "${paid[@]}"; measure load POST /api/v1/tts
+echo "On $(nproc) cores without a limit: $(cgroup pids.peak) threads at most, FFmpeg's included, and $(docker exec $n-1 ls /proc/1/task | wc -l) of the server afterwards"
+[ "${2:-}" != quick ] || exit 0
 
 docker run --rm --entrypoint /usr/bin/ffmpeg "$image" -loglevel error -f lavfi -i sine=220 -t 1600 -b:a 128k -f mp3 pipe:1 \
   | docker exec -i $n-services sh -c 'cat > /certs/large.mp3'
