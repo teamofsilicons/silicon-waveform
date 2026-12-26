@@ -198,7 +198,7 @@ def deleted():
 
 
 def killed():
-    """Copy 1 is killed after "RUNNING". A request there is held for WAVEFORM_IDEMPOTENCY_LEASE_SECONDS, here 60."""
+    """Copy 1 is killed after "RUNNING". A request there is held for WAVEFORM_IDEMPOTENCY_LEASE_SECONDS, here 75."""
     ada = signed_in(1)
     call(1, "GET", "/api/v1/me", ada)
     before = provider()["spoken"]
@@ -256,11 +256,12 @@ def before_update():
     """Fills the tables that matter for the account U30: history, answers, kept audio, settings, a provider key, a Briefcase proof."""
     ada, interface = signed_in(30), by_proof(30)
     until(lambda: call(1, "GET", "/api/v1/me", ada).status == 200, 30, "the copy answers")
+    # First of all, because a repeated request with other settings counts as another request.
+    check(call(1, "PATCH", "/api/v1/preferences", ada, {"tts_order": ["gemini", "openai", "elevenlabs"]}).status == 200, "settings")
     stored, held = speak(1, ada, "before-update"), speak(1, interface, "held-before-update")
     check([one.body["storage"]["status"] for one in (stored, held)] == ["stored", "held"], "two speeches, one in Briefcase and one kept by Waveform", stored)
     audio = call(1, "GET", "/api/v1/audio/" + held.body["request_id"], interface).raw
     check(transcribe(1, ada, "written-before-update", briefcase_file(30, audio)).status == 200, "a recording")
-    check(call(1, "PATCH", "/api/v1/preferences", ada, {"tts_order": ["gemini", "openai", "elevenlabs"]}).status == 200, "settings")
     check(call(1, "PUT", "/api/v1/provider-keys/gemini", ada, {"api_key": SAVED_KEY}).status == 204, "a provider key")
     check(call(1, "GET", "/api/v1/me", signed_in(31)).status == 200, "somebody else")
     told = webhook(1, "membership.signed_out", {"uuid": "U31", "membership_id": "waveform:U31", "reason": "signed_out"})

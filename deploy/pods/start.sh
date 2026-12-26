@@ -49,13 +49,20 @@ settings=(
   -e WAVEFORM_IDEMPOTENCY_DIGEST_KEY=two-copies-test-two-copies-test-two-copies
   -e WAVEFORM_POSTMARK_TOKEN=two-copies-test -e WAVEFORM_POSTMARK_URL=https://mail.localhost:9443/email
 )
-# copy NUMBER [SETTING...]: starts a copy, with nothing left from the one before it
+# copy NUMBER [SETTING...]: starts a copy, with nothing left from the one before it, and waits until it answers
 copy() {
   local c=$1; shift
   docker rm -f $n-"$c" > /dev/null 2>&1 || true
   docker run -d --name $n-"$c" "${settings[@]}" "$@" "$image" serve > /dev/null
+  for _ in $(seq 120); do
+    case "$(docker logs $n-"$c" 2>&1)" in *"is listening"*) return 0;; esac
+    [ "$(docker inspect -f '{{.State.Running}}' $n-"$c")" = true ] || break
+    sleep 0.5
+  done
+  echo "  FAIL  copy $c did not start: $(docker logs --tail 5 $n-"$c" 2>&1)"
+  return 1
 }
-step() { docker run --rm --name $n-step --network $n -e GITHUB_ACTIONS $n-tools python "/$1.py" "${@:2}"; }
+step() { docker rm -f $n-step > /dev/null 2>&1 || true; docker run --rm --name $n-step --network $n -e GITHUB_ACTIONS $n-tools python "/$1.py" "${@:2}"; }
 # services: starts the stand-ins and waits for them
 services() {
   docker run -d --name $n-services --network $n --network-alias accounts.localhost --network-alias pages.localhost \

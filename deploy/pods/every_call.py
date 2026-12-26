@@ -74,7 +74,7 @@ def speech():
                         ({"text": "a", "voice_profile": "nobody"}, "an unknown voice"), ({"text": "a", "lang": "!!"}, "a wrong language"),
                         (b"{", "broken JSON")):
         answer = call(next(copies), "POST", route, ada, wrong, key())
-        check(answer.status in (400, 422), f"POST   {route}: {what} ({answer.status})", answer)
+        check(answer.status in ((413,) if what == "too much text" else (400, 422)), f"POST   {route}: {what} ({answer.status})", answer)
     check(call(1, "POST", route, ada, {"text": "x" * 400_000}, key()).status == 413, f"POST   {route}: far too much text (413)")
     t("POST", route, 400, "for another account", ada, text, key(), "?account=S20")
     t("POST", route, 403, "an app that may not", by_proof(20, "&app=stranger"), text, key())

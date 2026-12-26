@@ -13,12 +13,11 @@ services
 measure() { docker run --rm --name $n-step --network $n -v $n-certs:/certs:ro $n-tools python /measure.py "$@"; }
 cgroup() { docker exec $n-1 cat "/sys/fs/cgroup/$1"; }
 mb() { echo "$(($1 / 1048576)) MB"; }
-ready() { for _ in $(seq 60); do docker logs $n-1 2>&1 | grep -q listening && break; sleep 0.5; done; }
 
 echo "Image: $(mb "$(docker image inspect -f '{{.Size}}' "$image")") unpacked"
 
 small=(--cpus 0.25 --memory 128m --memory-swap 128m)
-copy 1 "${small[@]}" "${paid[@]}"; ready; sleep 15
+copy 1 "${small[@]}" "${paid[@]}"; sleep 15
 before=$(cgroup cpu.stat | awk '/usage_usec/{print $2}'); sleep 60
 after=$(cgroup cpu.stat | awk '/usage_usec/{print $2}')
 echo "Idle: $(mb "$(cgroup memory.current)"), $(((after - before) / 1000)) ms of processor time in a minute, $(cgroup pids.current) threads"
@@ -32,7 +31,7 @@ docker run --rm --entrypoint /usr/bin/ffmpeg "$image" -loglevel error -f lavfi -
 free=(-e WAVEFORM_MAX_LOADED_MEDIA_BYTES=1099511627776 -e WAVEFORM_AUDIO_MAX_PROCESSES=1024)
 much() { # WHAT HOW_MANY [SETTING...]: the highest memory of a fresh copy, FFmpeg included
   local what=$1 many=$2; shift 2
-  copy 1 --memory 6g --memory-swap 6g "${paid[@]}" "$@"; ready
+  copy 1 --memory 6g --memory-swap 6g "${paid[@]}" "$@"
   measure "$what" "$many"
   echo "  highest memory: $(mb "$(cgroup memory.peak)")"
 }
