@@ -27,7 +27,7 @@ Then, in `web/`:
   4180, hook 4200, extend 4220, mcport 4240). Keep every dependency pin as it is.
 - `playwright.config.ts`: the same port as the default of `E2E_PORT`, and the app's service in place of the stub
   (step 6).
-- Keep `components/silicon-ui/`, `vendor/uiarc/` (retain the inherited MIT notice), `styles/`, `public/fonts/`,
+- Keep `vendor/uiarc/` (retain the inherited MIT notice), `styles/`, `public/fonts/`,
   `assets/og/` and their licence files exactly as they are.
 
 Check: `pnpm typecheck && pnpm lint && pnpm test` pass before you change anything else.
@@ -152,25 +152,22 @@ The browser calls `/api/<the service's own path>`; the kit forwards it to `SILIC
 - **Server-only calls** (to Silicon Accounts with the app's credentials, or to another app with a proof) belong in the
   service, not here; the web frontend only ever acts as the signed-in account.
 
-## 8. Add Silicon UI components
+## 8. Use Silicon UI components
 
-Everything free in Arc is already in `components/silicon-ui/` with the Silicon edits. To add a newer one, or one Arc adds
-later, from `web/`:
+They come from the npm package `@teamofsilicons/silicon-ui`, pinned to an exact version in `package.json`. Import each
+from its own path; `@teamofsilicons/silicon-ui/components.json` lists them all:
 
-```sh
-pnpm dlx shadcn@latest add @silicon-ui/<name>      # lands in components/silicon-ui/<name>/ (components.json registers @silicon-ui)
+```tsx
+import { Tabs } from "@teamofsilicons/silicon-ui/tabs";
 ```
 
-then make the same four kinds of edit the vendored set has (silicon-accounts/web/README.md, "Silicon UI, Local edits"):
-
-1. **Squircles**: the element gets `data-sq="surface"` (or `"clip"` for photos and containers whose children paint into
-   the corners); its `border-radius` becomes `--sq-r`, its background and border colours `--sq-fill` and `--sq-stroke`.
-2. **Brand**: a filled primary action uses `--primary`, `--primary-hover`, `--primary-pressed`, `--primary-foreground`.
-3. **Keyboard focus**: shown as a fill or an edge (never an outline ring), so every control passes WCAG 2.4.7.
-4. **Words**: Carbons and Silicons (step 9).
-
-Never re-add a vendored component with `--overwrite`: the edits would be lost. Only Free components may be copied into
-the kit; Pro components can be used in an app's own `web/` under its own licence, never added to the kit.
+- **Look**: `app/layout.tsx` loads the package's `styles.css` first and `styles/tokens.css` after it. Change colours, fonts,
+  corners and photo shape there. Never copy a component into the app or patch it; tell Silicon UI what is wrong.
+- **Links that look like buttons**: `ButtonLink` (`components/foundation/button-link.tsx`) in the workspace, `Action`
+  (`components/site/action.tsx`) on the public pages.
+- **Motion**: keep `motion` at a version the package accepts, so that only one copy is installed (`pnpm why motion`) and
+  the reduced-motion setting in `components/foundation/providers.tsx` reaches every component.
+- **Your own CSS**: the package's `silicon-ui-check` finds raw layers, colours and sizes where a token exists.
 
 ## 9. Copy rules (D9)
 

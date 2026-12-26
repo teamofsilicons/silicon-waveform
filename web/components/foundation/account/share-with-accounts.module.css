@@ -14,7 +14,7 @@
 .input { min-width: 140px; height: 30px; flex: 1 1 140px; border: 0; padding: 0 6px; background: transparent; color: var(--foreground); font: inherit; font-size: var(--text-sm); }
 .input:focus, .input:focus-visible { outline: none; }
 .input::placeholder { color: var(--text-muted); }
-.problem { display: grid; gap: 2px; color: var(--danger); font-size: var(--text-xs); line-height: var(--leading-body); }
+.problem { display: grid; gap: var(--space-hair); color: var(--danger); font-size: var(--text-xs); line-height: var(--leading-body); }
 .problem p { margin: 0; }
 .problem strong { font-weight: 600; }
 .hint { margin: 0; color: var(--text-muted); font-size: var(--text-xs); line-height: var(--leading-body); }

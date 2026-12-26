@@ -90,7 +90,7 @@ hr { height: 1px; margin: 0; border: 0; background: var(--border); }
   position: fixed;
   top: 12px;
   left: 12px;
-  z-index: 200;
+  z-index: var(--layer-tooltip);
   padding: var(--space-2) var(--space-4);
   background: var(--sq-fill);
   color: var(--background);
@@ -113,7 +113,7 @@ hr { height: 1px; margin: 0; border: 0; background: var(--border); }
 /* Each still layer needs a name of its own (two elements with one name abort the transition). */
 [data-vt="sidebar"] { view-transition-name: kit-sidebar; }
 [data-vt="topbar"] { view-transition-name: kit-topbar; }
-::view-transition-group(kit-sidebar), ::view-transition-group(kit-topbar) { z-index: 100; animation: none; }
+::view-transition-group(kit-sidebar), ::view-transition-group(kit-topbar) { z-index: var(--layer-raised); animation: none; }
 ::view-transition-old(kit-sidebar), ::view-transition-old(kit-topbar) { display: none; }
 ::view-transition-new(kit-sidebar), ::view-transition-new(kit-topbar) { animation: none; }
 

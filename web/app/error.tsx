@@ -1,14 +1,19 @@
 "use client";
 
 /**
- * A page crashed while rendering: say so plainly, keep the digest for a report, and offer to try again. Plain elements
- * in Arc's button styles (no motion library): this boundary is part of every page's script, the public pages included.
+ * A page crashed while rendering: say so plainly, keep the digest for a report, and offer to try again. Both actions
+ * are Silicon UI's ButtonLink, because its Button brings the motion library and this boundary is part of every page's
+ * script, the public pages included.
  */
-import { useEffect } from "react";
+import { useEffect, type ComponentProps } from "react";
 import { RotateCcw } from "lucide-react";
-import buttonStyles from "@/components/silicon-ui/button/button.module.css";
+import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
 import { Problem } from "@/components/foundation/feedback/problem";
-import linkStyles from "@/components/foundation/button-link.module.css";
+
+/** ButtonLink's look on a real button: "Try again" acts on this page, it leads nowhere. */
+function PlainButton({ className, children, onClick }: ComponentProps<"a">) {
+  return <button type="button" data-sq="surface" className={className} onClick={event => onClick?.(event as never)}>{children}</button>;
+}
 
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
@@ -22,8 +27,8 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
         reference={error.digest}
         actions={
           <>
-            <button type="button" data-sq="surface" className={`${buttonStyles.button} ${buttonStyles.secondary} ${buttonStyles.md}`} onClick={reset}>Try again</button>
-            <a href="/" data-sq="surface" className={`${buttonStyles.button} ${buttonStyles.ghost} ${buttonStyles.md} ${linkStyles.link}`}>Go to the home page</a>
+            <ButtonLink href="" as={PlainButton} variant="secondary" onClick={reset}>Try again</ButtonLink>
+            <ButtonLink href="/" variant="ghost" data-sq="surface">Go to the home page</ButtonLink>
           </>
         }
       >
