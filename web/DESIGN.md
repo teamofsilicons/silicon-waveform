@@ -152,9 +152,9 @@ Profile photos are 30 % squircles (Arc's `Avatar`), never circles.
 
 | Control | Height | Notes |
 | --- | --- | --- |
-| Button `sm` / `md` / `lg` | 36 / 44 / 50 px | `md` in forms and headers, `lg` for the landing page and sign-in, `sm` in toolbars and rows |
-| Field (input, select, search, share) | 44 px | label above (500, 0.875rem), hint and error below (0.75rem) |
-| Icon button | 36 to 38 px, 12 px squircle | always with an `aria-label` |
+| Button `sm` / `md` / `lg` | 32 / 36 / 40 px | `md` in forms and headers, `lg` for the landing page and sign-in, `sm` in toolbars and rows |
+| Field (input, select, search, share) | 36 px | label above (500, 0.875rem), hint and error below (0.75rem) |
+| Icon button | 32 to 38 px, 12 px squircle | always with an `aria-label` |
 | Nav item | 38 px, 11 px squircle | icon 18 px at 1.75 stroke, label 0.875rem 500 |
 | Table row | about 52 px | primary column in `--foreground` 500, the rest `--text-secondary` |
 
@@ -170,11 +170,11 @@ Arc's motion language: things glide, morph and settle on springs; nothing bounce
 
 | Token | Value | For |
 | --- | --- | --- |
-| `--duration-instant` / `-fast` / `-standard` / `-considered` | 120 / 160 / 240 / 480 ms | presses / hovers and fades / most transitions / page-level entrances |
+| `--duration-instant` / `-fast` / `-standard` / `-considered` | 60 / 80 / 160 / 240 ms | presses / hovers and fades / most transitions / page-level entrances |
 | `--ease-enter` | `cubic-bezier(.16, 1, .3, 1)` | things arriving |
 | `--ease-standard` | `cubic-bezier(.22, 1, .36, 1)` | things changing |
 | `--ease-exit` | `cubic-bezier(.7, 0, .84, 0)` | things leaving (shorter than entering) |
-| `motionTokens.spring.snappy` / `smooth` / `morph` | 0.26 s (bounce .12) / 0.4 s (0) / 0.42 s (.16) | presses and toggles / panels and height / shared highlights and shape changes |
+| `motionTokens.spring.snappy` / `smooth` / `morph` | 0.05 s (bounce 0) / 0.09 s (0) / 0.15 s (.12) | presses and toggles / panels and height / shared highlights and shape changes |
 
 - Shared highlights glide between items (the sidebar's current item, tabs, segmented controls); text that changes
   rises in with a small blur; layers grow from where they were opened; pages slide in the direction of travel.
@@ -203,7 +203,7 @@ Arc's motion language: things glide, morph and settle on springs; nothing bounce
 - Errors are announced (`role="alert"`) and tied to their field (`aria-invalid`, `aria-describedby`); quiet updates
   use `role="status"`.
 - Never by colour alone: a Silicon's marker says "Silicon", a status badge says its status, an error has words.
-- Targets are at least 24 × 24 px (WCAG 2.5.8); most are 36 px or more.
+- Targets are at least 24 × 24 px (WCAG 2.5.8); most are 32 px or more.
 - `pnpm test:e2e` runs axe-core's WCAG 2.2 A and AA rules on every page in both themes on desktop and phone.
 
 ## Accounts on screen

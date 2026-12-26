@@ -5,14 +5,14 @@
  * (lib/commands.ts): the shell's navigation, theme and account commands plus whatever the current page adds.
  */
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { CommandPalette, type CommandItem } from "@/components/silicon-ui/command-palette/command-palette";
-import { returnFocusTo, useLayerOpener } from "@/components/silicon-ui/lib/return-focus";
+import { CommandPalette, type CommandItem } from "@teamofsilicons/silicon-ui/command-palette";
+import { returnFocusTo, useLayerOpener } from "@/lib/client/return-focus";
 import { closeCommandPalette, setCommandPaletteOpen, useCommandPaletteOpen, useCommands } from "@/lib/commands";
 import styles from "./shell.module.css";
 
 export function CommandMenu() {
   const open = useCommandPaletteOpen();
-  // Opened by ⌘K or the search button (no Radix Trigger): closing returns focus to what had it (lib/return-focus.ts).
+  // Opened by ⌘K or the search button (no Radix Trigger): closing returns focus to what had it (lib/client/return-focus.ts).
   const opener = useLayerOpener(open);
   const commands = useCommands();
   const items: CommandItem[] = commands.map(({ id, label, description, group, keywords, icon, shortcut }) => ({ id, label, description, group, keywords, icon, shortcut }));

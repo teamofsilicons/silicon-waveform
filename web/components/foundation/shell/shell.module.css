@@ -58,7 +58,7 @@
 .top {
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: var(--layer-sticky);
   display: flex;
   height: var(--topbar-height);
   flex: none;
@@ -119,11 +119,12 @@
 .main > * { min-width: 0; }
 .page { display: flex; min-width: 0; flex: 1; flex-direction: column; }
 
-/* The ⌘K palette's layer. */
-.paletteOverlay { position: fixed; inset: 0; z-index: 70; background: var(--overlay); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+/* The ⌘K palette's layer. ⌘K works anywhere, so it covers the phone's menu sheet and an open account menu too; toasts
+   stay above it. */
+.paletteOverlay { position: fixed; inset: 0; z-index: var(--layer-dropdown); background: var(--overlay); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 .paletteOverlay[data-state="open"] { animation: palette-fade-in var(--duration-standard) var(--ease-enter) both; }
 .paletteOverlay[data-state="closed"] { animation: palette-fade-out var(--duration-fast) var(--ease-standard) both; }
-.palettePositioner { position: fixed; inset: 0; z-index: 71; display: flex; justify-content: center; padding: min(14vh, 120px) var(--space-4) var(--space-4); pointer-events: none; }
+.palettePositioner { position: fixed; inset: 0; z-index: calc(var(--layer-dropdown) + 1); display: flex; justify-content: center; padding: min(14vh, 120px) var(--space-4) var(--space-4); pointer-events: none; }
 .palettePanel { width: min(100%, 640px); height: fit-content; outline: none; pointer-events: auto; }
 @keyframes palette-fade-in { from { opacity: 0; } }
 @keyframes palette-fade-out { to { opacity: 0; } }

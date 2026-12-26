@@ -17,8 +17,5 @@
     "lib": "@/lib",
     "hooks": "@/hooks"
   },
-  "iconLibrary": "lucide",
-  "registries": {
-    "@silicon-ui": "https://ui.teamofsilicons.com/r/{name}.json"
-  }
+  "iconLibrary": "lucide"
 }
