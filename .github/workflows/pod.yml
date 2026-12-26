@@ -26,7 +26,7 @@ jobs:
       CARGO_PROFILE_DEV_DEBUG: 0
       WAVEFORM_TEST_DATABASE_URL: postgres://waveform@127.0.0.1:5469/waveform
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install pinned Rust toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@v2
@@ -63,13 +63,13 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the image
         run: |
           docker build -f deploy/pods/Dockerfile -t waveform-pods .
           docker save waveform-pods | zstd -T0 -3 -o image.tar.zst
           ls -lh image.tar.zst
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: image
           path: image.tar.zst
@@ -87,9 +87,13 @@ jobs:
           - { name: Backend tests against the image, script: test.sh }
           - { name: Measure one copy, script: measure.sh }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: image
       - run: zstd -dc image.tar.zst | docker load
-      - run: bash deploy/pods/${{ matrix.script }} waveform-pods
+      - name: ${{ matrix.name }}
+        shell: bash
+        run: |
+          bash deploy/pods/${{ matrix.script }} waveform-pods | tee result.txt
+          echo "::notice::$(tail -40 result.txt | tr '\n' '~' | sed 's/~/%0A/g')"

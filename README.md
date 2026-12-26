@@ -122,7 +122,7 @@ as idempotency-key conflicts for still-retained records.
 
 ## Local development
 
-Prerequisites: Rust 1.98 (installed by `rust-toolchain.toml`), PostgreSQL 16 or newer, FFmpeg with `libmp3lame`, and
+Prerequisites: Rust 1.101 (installed by `rust-toolchain.toml`), PostgreSQL 16 or newer, FFmpeg with `libmp3lame`, and
 a development Silicon Accounts (the [testing guide](docs/testing.md) shows how to run Waveform against one with
 deterministic speech fixtures).
 

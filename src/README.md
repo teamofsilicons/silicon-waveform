@@ -41,7 +41,7 @@ taken by one of them, and limits count over all of them ([pods](../deploy/pods/R
 
 ## Run and test it
 
-Needs Rust 1.98, PostgreSQL 16 or newer, FFmpeg with `libmp3lame`, and a development Silicon Accounts
+Needs Rust 1.101, PostgreSQL 16 or newer, FFmpeg with `libmp3lame`, and a development Silicon Accounts
 ([testing guide](../docs/testing.md)). From the repository root:
 
 ```sh
