@@ -2,7 +2,7 @@ name: silicon-waveform
 
 services:
   postgres:
-    image: postgres:17.6-bookworm
+    image: postgres:18-bookworm
     environment:
       POSTGRES_DB: silicon_waveform
       POSTGRES_USER: silicon_waveform
@@ -15,7 +15,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - waveform-postgres:/var/lib/postgresql/data
+      - waveform-postgres-18:/var/lib/postgresql
 
   waveform:
     build:
@@ -46,4 +46,5 @@ services:
       - "8080:8080"
 
 volumes:
-  waveform-postgres:
+  # Version 18 cannot read the data of version 17. The old volume, waveform-postgres, stays as it is.
+  waveform-postgres-18:

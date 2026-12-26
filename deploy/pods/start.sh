@@ -29,7 +29,7 @@ docker network create $n > /dev/null
 docker volume create $n-certs > /dev/null
 
 docker run -d --name $n-db --network $n -e POSTGRES_USER=waveform -e POSTGRES_HOST_AUTH_METHOD=trust \
-  postgres:17-alpine > /dev/null
+  postgres:18-alpine > /dev/null
 for _ in $(seq 60); do docker exec $n-db pg_isready -q -h 127.0.0.1 -U waveform && break; sleep 1; done
 sql() { docker exec $n-db psql -U waveform -Atc "$1"; }
 

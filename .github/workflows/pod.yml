@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 75
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: waveform
           POSTGRES_HOST_AUTH_METHOD: trust
