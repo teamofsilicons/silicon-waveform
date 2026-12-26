@@ -6,11 +6,9 @@
 
 /// Waveform's own backend, which clients call and held audio is served from.
 pub const WAVEFORM_BACKEND: &str = "https://backend.waveform.teamofsilicons.com";
-/// Silicon Accounts' backend: tokens, proofs, account lookups and signing keys.
+/// Silicon Accounts' backend: tokens, proofs, account lookups and signing keys. It also names the
+/// issuer of its tokens and its sign-in page.
 pub const ACCOUNTS_BACKEND: &str = "https://backend.accounts.teamofsilicons.com";
-/// Silicon Accounts' pages. It is also the `iss` of every token the public Silicon Accounts
-/// issues: a name to compare, never an address derived from [`ACCOUNTS_BACKEND`].
-pub const ACCOUNTS_PAGES: &str = "https://accounts.teamofsilicons.com";
 /// Silicon Briefcase's backend: reading and storing audio.
 pub const BRIEFCASE_BACKEND: &str = "https://backend.briefcase.teamofsilicons.com";
 /// Silicon Briefcase's pages. Permanent file links live here; Waveform reads the file itself

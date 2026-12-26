@@ -59,25 +59,54 @@ impl TestKey {
 pub struct TestAccounts {
     pub server: MockServer,
     pub key: TestKey,
+    issuer: String,
 }
 
 impl TestAccounts {
-    /// Starts the stub and publishes the JWKS.
+    /// Starts the stub and publishes the JWKS. It issues tokens under its own address.
     pub async fn start() -> Self {
-        let server = MockServer::start().await;
-        let key = TestKey::new(7, "test-1");
-        Mock::given(method("GET"))
-            .and(path("/.well-known/jwks.json"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"keys":[key.jwk()]})))
-            .mount(&server)
-            .await;
-        Self { server, key }
+        Self::start_as(None).await
     }
 
-    /// The issuer tokens carry (the stub's origin).
+    /// The same, for a Silicon Accounts whose pages (`issuer`) are not where its backend is.
+    pub async fn start_as(issuer: Option<&str>) -> Self {
+        let server = MockServer::start().await;
+        let issuer = issuer.map_or_else(|| server.uri(), str::to_owned);
+        let accounts = Self {
+            server,
+            key: TestKey::new(7, "test-1"),
+            issuer,
+        };
+        accounts.publish().await;
+        accounts
+    }
+
+    /// Answers with the issuer and the signing key.
+    pub async fn publish(&self) {
+        let (server, issuer) = (&self.server, &self.issuer);
+        Mock::given(method("GET"))
+            .and(path("/.well-known/openid-configuration"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "issuer": issuer,
+                "authorization_endpoint": format!("{issuer}/authorize"),
+                "token_endpoint": format!("{}/v1/oauth/token", server.uri()),
+                "jwks_uri": format!("{}/.well-known/jwks.json", server.uri()),
+            })))
+            .mount(server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/.well-known/jwks.json"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"keys":[self.key.jwk()]})),
+            )
+            .mount(server)
+            .await;
+    }
+
+    /// The issuer tokens carry.
     #[must_use]
     pub fn issuer(&self) -> String {
-        self.server.uri()
+        self.issuer.clone()
     }
 
     /// Claims of a valid Waveform access token.
@@ -102,9 +131,7 @@ impl TestAccounts {
     pub fn settings(&self, issuers: &str) -> AccountsSettings {
         let url = url::Url::parse(&self.server.uri()).expect("stub url");
         AccountsSettings {
-            public_url: Some(url.clone()),
             api_url: url,
-            keys_url: None,
             app_id: "waveform".to_owned(),
             app_secret: SecretString::from(APP_SECRET.to_owned()),
             webhook_secret: Some(SecretString::from(WEBHOOK_SECRET.to_owned())),
