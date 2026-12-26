@@ -197,6 +197,21 @@ impl FfmpegAudioNormalizer {
     }
 }
 
+/// How every FFmpeg starts. Without the two numbers it starts a thread for every core of the
+/// server it runs on; sound is not converted any faster by that.
+const FFMPEG_START: [&str; 10] = [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-nostdin",
+    "-protocol_whitelist",
+    "pipe",
+    "-filter_threads",
+    "1",
+    "-threads",
+    "1",
+];
+
 fn fixed_ffmpeg_command(
     path: &Path,
     media_type: &str,
@@ -211,14 +226,7 @@ fn fixed_ffmpeg_command(
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-protocol_whitelist",
-            "pipe",
-        ]);
+        .args(FFMPEG_START);
     if let Some(pcm) = raw_pcm_specification(media_type)? {
         command
             .args(["-f", "s16le", "-ar"])
@@ -294,24 +302,9 @@ impl AudioNormalizer for FfmpegAudioNormalizer {
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
+            .args(FFMPEG_START)
             .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-nostdin",
-                "-protocol_whitelist",
-                "pipe",
-                "-i",
-                "pipe:0",
-                "-map",
-                "0:a:0",
-                "-vn",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                "-f",
-                "s16le",
+                "-i", "pipe:0", "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le",
                 "pipe:1",
             ])
             .spawn()
@@ -824,6 +817,11 @@ mod tests {
         assert!(arguments.windows(2).any(|pair| pair == ["-ar", "24000"]));
         assert!(arguments.windows(2).any(|pair| pair == ["-ac", "1"]));
         assert!(arguments.windows(2).any(|pair| pair == ["-b:a", "96k"]));
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| pair == ["-filter_threads", "1"])
+        );
     }
 
     #[test]

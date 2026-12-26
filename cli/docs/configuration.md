@@ -77,6 +77,7 @@ Waveform's app at Silicon Accounts needs:
 | `WAVEFORM_TIMED_WORK` | `true` | `false`: this copy mails no reports, checks no accounts, deletes no expired rows and closes no old API versions. Requests work as usual. For a copy of the live data that is only for practice. |
 | `WAVEFORM_MAX_LOADED_MEDIA_BYTES` | `209715200` | Recordings one copy holds in memory together (200 MB: eight of the largest, or many small ones). One account gets at most half. More transcriptions wait up to a minute, then they answer 429 `too_many_requests`. |
 | `WAVEFORM_AUDIO_MAX_PROCESSES` | `4` | FFmpeg processes of one copy at the same time. More requests wait. |
+| `TOKIO_WORKER_THREADS` | `2` in the image, one per processor core elsewhere | Threads that work on requests. A pod sees every core of its server and would start far too many. |
 | `WAVEFORM_DATABASE_MAX_CONNECTIONS` | `5` with `serve`, `16` without a command | The most database connections of one copy. |
 | `WAVEFORM_SHUTDOWN_DELAY_SECONDS` | `5` with `serve`, `0` without a command | After SIGTERM, how long new requests are still taken while `/readyz` already says no (0–60). |
 | `WAVEFORM_SHUTDOWN_TIMEOUT_SECONDS` | `580` with `serve`, `30` without a command | How long running requests and background work may take after SIGTERM, all together (up to 900). |

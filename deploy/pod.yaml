@@ -10,7 +10,7 @@ needs:
   files: []                # audio that Briefcase cannot take is in Postgres, for a day
   valkey: false            # Postgres does it all
   other: []
-env:                       # the image already sets the environment, the port, JSON logs and FFmpeg's place
+env:                       # the image already sets the environment, the port, JSON logs, two threads and FFmpeg's place
   SILICON_WAVEFORM_BACKEND_URL: This backend's own address, for links to the audio it keeps
   SILICON_ACCOUNTS_BACKEND_URL: Where Accounts answers
   SILICON_BRIEFCASE_BACKEND_URL: Where Briefcase answers
