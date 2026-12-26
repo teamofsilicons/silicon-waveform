@@ -99,10 +99,9 @@ jobs:
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("cli/Cargo.toml", "rb"))["package"]["version"])')
           scripts/package-apps.sh "$version" linux-x86_64 cli/target/x86_64-unknown-linux-musl/debug/waveform
 
-  # Take `next/pods` out of the two conditions for the website when that branch is merged.
   container:
     needs: [changed, silicon-apps-package]
-    if: ${{ !cancelled() && needs.changed.outputs.web == 'true' && github.head_ref != 'next/pods' }}
+    if: ${{ !cancelled() && needs.changed.outputs.web == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -111,7 +110,7 @@ jobs:
 
   web-builds:
     needs: [changed, container]
-    if: ${{ !cancelled() && needs.changed.outputs.web == 'true' && github.head_ref != 'next/pods' }}
+    if: ${{ !cancelled() && needs.changed.outputs.web == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

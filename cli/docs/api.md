@@ -3,6 +3,8 @@
 The base is `https://backend.waveform.teamofsilicons.com/api/v1`. The full operation catalogue is
 [`openapi.yaml`](https://docs.waveform.teamofsilicons.com/openapi.yaml); this guide explains how the pieces fit.
 
+Version 0.7.1 and earlier use `https://api.waveform.teamofsilicons.com/api/v1`; the address here belongs to version 0.8.0.
+
 ## Authentication
 
 Send exactly one credential:

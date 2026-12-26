@@ -4,7 +4,7 @@
 import sys
 import time
 
-from waveform_test import (BRIEFCASE, COPY, at_once, briefcase_file, by_proof, call, check, counts, mails, provider, request, run,
+from waveform_test import (ACCOUNTS, BRIEFCASE, COPY, at_once, briefcase_file, by_proof, call, check, counts, mails, provider, request, run,
                            signed_in, slow, until, webhook)
 
 TTS = "/api/v1/tts"
@@ -86,6 +86,19 @@ def signed_out():
     time.sleep(1.1)
     webhook(1, "account.deleted", {"uuid": "U5", "membership_id": "waveform:U5"})
     check(call(2, "GET", "/api/v1/me", eve).status == 401, "copy 2 refuses a deleted account at once")
+
+
+def one_sign_in_ended():
+    print("One of two sign-ins ends, and Silicon Accounts does not say which")
+    laptop, phone = signed_in(6), signed_in(6)
+    check([call(copy, "GET", "/api/v1/me", who).status for copy in COPY for who in (laptop, phone)] == [200] * 4, "both copies know both sign-ins")
+    request(f"{ACCOUNTS}/_test/ended", "POST", {"token": laptop.removeprefix("Bearer ")})
+    told = webhook(1, "membership.signed_out", {"uuid": "U6", "membership_id": "waveform:U6", "reason": "app_revoked"})
+    check(told.status == 200, "Silicon Accounts tells copy 1 that one ended", told)
+    until(lambda: [call(copy, "GET", "/api/v1/jobs", laptop).status for copy in COPY] == [401, 401], 35, "both copies refuse it")
+    check(True, "both copies refuse it within 35 seconds")
+    check([speak(copy, laptop, "after-the-end").status for copy in COPY] == [401, 401], "and it makes no speech either")
+    check([call(copy, "GET", "/api/v1/jobs", phone).status for copy in COPY] == [200, 200], "the other sign-in works on")
 
 
 def mailed_once():
@@ -296,5 +309,5 @@ def account_check():
     check(set(asked.values()) == {1}, "3. Silicon Accounts was asked once about each of 40 accounts, by both copies together", asked)
 
 
-STEPS = {"together": (saved, kept, same_key, shared_limit, signed_out, mailed_once, crowd)}
+STEPS = {"together": (saved, kept, same_key, shared_limit, signed_out, one_sign_in_ended, mailed_once, crowd)}
 run(*STEPS.get(sys.argv[1]) or (globals()[sys.argv[1]],))

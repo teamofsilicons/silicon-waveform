@@ -228,7 +228,8 @@ async fn apply(
         },
         WebhookPayload::MembershipSignedOut(signed_out) => {
             // `app_revoked` is Waveform ending one sign-in itself (one machine's
-            // logout, the web's sign-out); the account's other sign-ins stay.
+            // logout, the web's sign-out); the account's other sign-ins stay. The event
+            // does not say which one: every request asks Silicon Accounts for that.
             if signed_out.reason.as_deref() == Some("app_revoked") {
                 return Ok(applied("ignored_app_revoked"));
             }

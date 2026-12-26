@@ -14,6 +14,7 @@ What a test asks (Accounts' port):
   GET  /_test/counts              how often each of the other addresses was called
   GET  /_test/mails               the mails so far
   GET  /_test/provider            how often the provider spoke and wrote, and which recordings it still has
+  POST /_test/ended {"token": ..} this access token's sign-in ended
   POST /_test/slow {"seconds": 1} how long proofs and mails take from now on ("provider" sets that of the provider)
 """
 
@@ -46,6 +47,7 @@ lock = threading.Lock()
 counts = collections.Counter()
 mails = []
 proofs = {}  # proof token: what verifying it answers
+ended = set()  # access tokens whose sign-in ended
 slow = {"seconds": 0.0, "provider": 0.0}
 provider = {"spoken": 0, "written": 0, "uploaded": 0, "files": []}
 
@@ -178,11 +180,13 @@ class Accounts(Json):
         if path == "/_test/slow":
             slow.update(json.loads(raw))
             return self.answer(200, slow)
+        if path == "/_test/ended":
+            ended.add(json.loads(raw)["token"])
+            return self.answer(200, {})
         with lock:
             counts[f"POST {path}"] += 1
         if path == "/v1/oauth/introspect":
-            # Always "active": a sign-out reaches Waveform by webhook only.
-            return self.answer(200, {"active": True})
+            return self.answer(200, {"active": urllib.parse.parse_qs(raw.decode())["token"][0] not in ended})
         body = json.loads(raw or b"{}")
         if path == "/v1/proofs/user-verification":
             time.sleep(slow["seconds"])

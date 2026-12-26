@@ -34,9 +34,11 @@ them one process at a time, because a refresh token works once and presenting a 
 - **Ended sign-ins** are refused at once: when Silicon Accounts reports that an account signed out, removed Waveform's
   access or was deleted, tokens issued before that moment stop working (`401 sign_in_ended`). Signing out of one
   machine (`waveform logout`) ends only that sign-in.
-- **Sensitive changes** are also checked with Silicon Accounts at the moment they happen (token introspection):
-  saving or deleting provider keys, a custodian changing a Silicon's settings, and giving or revoking Briefcase
-  access.
+- **Every access token** is also checked with Silicon Accounts (token introspection), at most every 30 seconds. So a
+  sign-in that ended is refused within 30 seconds even if no report came (`401 token_inactive`). While Silicon Accounts
+  does not answer, a token works on until it expires.
+- **Sensitive changes** are refused while Silicon Accounts cannot be asked: saving or deleting provider keys, a
+  custodian changing a Silicon's settings, and giving or revoking Briefcase access.
 
 ## Apps calling Waveform for an account
 
@@ -109,7 +111,7 @@ ignores repeats of an event id, and applies:
 | `account.id_changed` | shows the new id everywhere |
 | `account.updated` | updates the cached name and photo |
 | `silicon.custodian_changed` | moves custodian powers to the new custodian |
-| `membership.signed_out` | one machine signed out (`app_revoked`): nothing else changes; any other reason ends every earlier Waveform sign-in and Waveform's Briefcase access for the account |
+| `membership.signed_out` | one machine signed out (`app_revoked`): only that sign-in ends, within 30 seconds; any other reason ends every earlier Waveform sign-in and Waveform's Briefcase access for the account |
 | `membership.access_removed` | ends every earlier Waveform sign-in and Waveform's Briefcase access |
 | `account.deleted` | deletes the account's history, settings, keys, held audio and Briefcase access |
 

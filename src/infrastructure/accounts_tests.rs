@@ -171,6 +171,30 @@ async fn introspection_is_cached_and_uses_app_credentials() -> TestResult {
 }
 
 #[tokio::test]
+async fn an_ended_sign_in_stays_ended_while_silicon_accounts_is_away() -> TestResult {
+    let accounts = TestAccounts::start().await;
+    accounts.sign_in_ended("token-ended").await;
+    let gateway = AccountsGateway::new(&accounts.settings(""), SharedLimits::Unlimited)?;
+    assert!(gateway.sign_in_ended("token-ended").await);
+    // Nobody answers for this one. It goes on working, and the next requests do not ask again.
+    assert!(!gateway.sign_in_ended("token-unknown").await);
+    let asked = accounts
+        .server
+        .received_requests()
+        .await
+        .ok_or("requests")?;
+    assert!(gateway.sign_in_ended("token-ended").await);
+    assert!(!gateway.sign_in_ended("token-third").await);
+    let later = accounts
+        .server
+        .received_requests()
+        .await
+        .ok_or("requests")?;
+    assert_eq!(asked.len(), later.len());
+    Ok(())
+}
+
+#[tokio::test]
 async fn proof_refresh_is_idempotent_and_classifies_refusals() -> TestResult {
     let accounts = TestAccounts::start().await;
     Mock::given(method("POST"))

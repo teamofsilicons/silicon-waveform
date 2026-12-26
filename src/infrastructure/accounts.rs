@@ -41,6 +41,10 @@ const JWKS_RETRY_INTERVAL: Duration = Duration::from_secs(2);
 /// Introspection answers are reused this long (revocation visible within 30 s).
 const INTROSPECTION_TTL: Duration = Duration::from_secs(30);
 const INTROSPECTION_CACHE_LIMIT: usize = 10_000;
+/// A request waits at most this long to hear whether its sign-in ended.
+const SIGN_IN_CHECK_WAIT: Duration = Duration::from_secs(2);
+/// After Silicon Accounts did not say so in time, one request per copy asks again this often.
+const SIGN_IN_CHECK_RETRY: Duration = Duration::from_secs(30);
 /// Photos people uploaded to Silicon Accounts.
 const PHOTO_PATH: &str = "/v1/photos/";
 /// Accounts allows 600 lookups per minute per app; all copies of Waveform together use at most half.
@@ -126,6 +130,8 @@ pub struct AccountsGateway {
     issuer: OnceLock<String>,
     jwks: RwLock<JwksState>,
     introspections: Mutex<HashMap<[u8; 32], (bool, Instant)>>,
+    /// Since when Silicon Accounts does not say whether a sign-in ended.
+    sign_ins_unanswered: Mutex<Option<Instant>>,
     limits: SharedLimits,
 }
 
@@ -174,6 +180,7 @@ impl AccountsGateway {
             issuer: OnceLock::new(),
             jwks: RwLock::new(JwksState::default()),
             introspections: Mutex::new(HashMap::new()),
+            sign_ins_unanswered: Mutex::new(None),
             limits,
         })
     }
@@ -360,6 +367,43 @@ impl AccountsGateway {
             cache.insert(digest, (active, Instant::now()));
         }
         Ok(active)
+    }
+
+    /// Whether Silicon Accounts says that the sign-in behind a token ended, at most 30 seconds ago.
+    /// The messages of Silicon Accounts are not enough: they can come late, and the one about a
+    /// single sign-in (`app_revoked`) does not name it. While Silicon Accounts does not answer, a
+    /// token it did not call ended works on until a message comes or the token expires.
+    pub async fn sign_in_ended(&self, token: &str) -> bool {
+        if self.may_ask_about_sign_ins() {
+            let answer = tokio::time::timeout(SIGN_IN_CHECK_WAIT, self.introspect_active(token));
+            let answer = answer.await.ok().and_then(Result::ok);
+            if let Ok(mut unanswered) = self.sign_ins_unanswered.lock() {
+                *unanswered = answer.is_none().then(Instant::now);
+            }
+            if let Some(active) = answer {
+                return !active;
+            }
+            tracing::warn!("Silicon Accounts does not say whether sign-ins ended");
+        }
+        let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+        self.introspections
+            .lock()
+            .is_ok_and(|cache| cache.get(&digest).is_some_and(|(active, _)| !active))
+    }
+
+    /// False while Silicon Accounts does not answer, except for one request now and then.
+    fn may_ask_about_sign_ins(&self) -> bool {
+        let Ok(mut unanswered) = self.sign_ins_unanswered.lock() else {
+            return true;
+        };
+        match *unanswered {
+            Some(since) if since.elapsed() < SIGN_IN_CHECK_RETRY => false,
+            Some(_) => {
+                *unanswered = Some(Instant::now());
+                true
+            }
+            None => true,
+        }
     }
 
     /// Verifies a proof token with Waveform's credentials (`POST /v1/proofs/verify`).
