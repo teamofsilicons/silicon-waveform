@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Stand-ins for Silicon Accounts, Silicon Briefcase and the mail service. Only for two-copies.sh.
+"""Stand-ins for Silicon Accounts, Silicon Briefcase, a speech provider and the mail service. Only for two-copies.sh.
 
 Accounts (plain http, port 9589) knows any account whose uuid is `U` or `S` and a number: `U7` is the Carbon `c:user-7`, and
 `S7` its Silicon `si:bot-7`. It names another address for its pages, as the real one does. Its signing key is made when it
 starts, so its tokens are worth nothing anywhere else. Briefcase (port 9600) is
 scripts/dev_briefcase_stub.py. The mail service (https, port 9443) keeps what it gets; the certificate that copies have
-to trust for it is written to /certs/ca.pem.
+to trust for it is written to /certs/ca.pem. The speech provider (port 9700) answers as Gemini does.
 
 What a test asks (Accounts' port):
   GET  /_test/token?uuid=U7       a sign-in token for Waveform (&aud= names another app, &age= makes it old)
@@ -13,14 +13,18 @@ What a test asks (Accounts' port):
                                   name others)
   GET  /_test/counts              how often each of the other addresses was called
   GET  /_test/mails               the mails so far
-  POST /_test/slow {"seconds": 1} how long proofs and mails take from now on
+  GET  /_test/provider            how often the provider spoke and wrote, and which recordings it still has
+  POST /_test/slow {"seconds": 1} how long proofs and mails take from now on ("provider" sets that of the provider)
 """
 
 import base64
 import collections
 import json
+import math
 import os
+import re
 import ssl
+import struct
 import subprocess
 import sys
 import threading
@@ -42,7 +46,8 @@ lock = threading.Lock()
 counts = collections.Counter()
 mails = []
 proofs = {}  # proof token: what verifying it answers
-slow = {"seconds": 0.0}
+slow = {"seconds": 0.0, "provider": 0.0}
+provider = {"spoken": 0, "written": 0, "uploaded": 0, "files": []}
 
 
 def openssl(*arguments):
@@ -146,6 +151,9 @@ class Accounts(Json):
         if path == "/_test/mails":
             with lock:
                 return self.answer(200, mails)
+        if path == "/_test/provider":
+            with lock:
+                return self.answer(200, provider)
         with lock:
             counts[f"GET {path}"] += 1
         if path == "/.well-known/openid-configuration":
@@ -168,7 +176,7 @@ class Accounts(Json):
     def do_POST(self):
         raw, path = self.read(), self.path
         if path == "/_test/slow":
-            slow["seconds"] = float(json.loads(raw)["seconds"])
+            slow.update(json.loads(raw))
             return self.answer(200, slow)
         with lock:
             counts[f"POST {path}"] += 1
@@ -200,6 +208,44 @@ class Mail(Json):
         self.answer(200, {"ErrorCode": 0, "MessageID": str(uuid.uuid4())})
 
 
+class Provider(Json):
+    """Speaks a hum of two seconds (or as many as the text asks for: "5 seconds"), and writes the same sentence always."""
+
+    second = b"".join(struct.pack("<h", int(9000 * math.sin(math.tau * 220 * n / 24000))) for n in range(24000))
+
+    def do_POST(self):
+        raw = self.read()
+        if self.path == "/upload/v1beta/files":
+            self.send_response(200)
+            self.send_header("x-goog-upload-url", f"http://provider.localhost:9700/upload/{uuid.uuid4().hex}")
+            self.send_header("content-length", "0")
+            return self.end_headers()
+        if self.path.startswith("/upload/"):
+            name = "files/" + self.path.rsplit("/", 1)[1]
+            with lock:
+                provider["uploaded"] += 1
+                provider["files"].append(name)
+            return self.answer(200, {"file": {"name": name, "uri": f"http://provider.localhost:9700/v1beta/{name}",
+                                              "mimeType": self.headers["content-type"], "state": "ACTIVE"}})
+        asked = json.loads(raw)["input"]
+        speaks = isinstance(asked, str)
+        with lock:
+            provider["spoken" if speaks else "written"] += 1
+        time.sleep(slow["provider"])
+        if speaks:
+            seconds = int((re.search(r"(\d+) seconds", asked) or [0, 2])[1])
+            content = {"type": "audio", "mime_type": "audio/l16", "sample_rate": 24000, "channels": 1,
+                       "data": base64.b64encode(self.second * seconds).decode()}
+        else:
+            content = {"type": "text", "text": "This is what the recording says."}
+        return self.answer(200, {"status": "completed", "steps": [{"content": [content]}]})
+
+    def do_DELETE(self):
+        with lock:
+            provider["files"].remove(self.path.removeprefix("/v1beta/"))
+        return self.answer(200, {})
+
+
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 256
@@ -216,7 +262,7 @@ mail = Server(("0.0.0.0", 9443), Mail)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.load_cert_chain("/tmp/mail.pem", "/tmp/mail.key")
 mail.socket = context.wrap_socket(mail.socket, server_side=True)
-for server in (mail, Server(("0.0.0.0", 9600), briefcase.Handler)):
+for server in (mail, Server(("0.0.0.0", 9600), briefcase.Handler), Server(("0.0.0.0", 9700), Provider)):
     threading.Thread(target=server.serve_forever, daemon=True).start()
 print("ready", flush=True)
 Server(("0.0.0.0", 9589), Accounts).serve_forever()

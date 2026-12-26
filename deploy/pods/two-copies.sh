@@ -3,9 +3,9 @@
 #
 #   bash deploy/pods/two-copies.sh [IMAGE]
 #
-# Without IMAGE it builds one. The checks are in two_copies.py and every_call.py. Accounts, Briefcase and the mail service
-# are stand-ins (services.py), and speech is the prerecorded one. Everything started here has a name that begins with
-# waveform-pods, opens no port on this computer, and is removed at the end, also after a failure.
+# Without IMAGE it builds one. The checks are in two_copies.py and every_call.py. Accounts, Briefcase, the mail service and
+# the speech provider are stand-ins (services.py). Everything started here has a name that begins with waveform-pods, opens
+# no port on this computer, and is removed at the end, also after a failure.
 set -Eeuo pipefail
 cd "$(dirname "$0")/../.."
 exec < /dev/null
@@ -98,7 +98,7 @@ copy 1 "${quick[@]}"
 copy 2 "${quick[@]}"
 step two_copies without_accounts
 docker run -d --name $n-services --network $n --network-alias accounts.localhost --network-alias pages.localhost \
-  --network-alias briefcase.localhost --network-alias mail.localhost -v $n-certs:/certs $n-tools python /services.py > /dev/null
+  --network-alias briefcase.localhost --network-alias mail.localhost --network-alias provider.localhost -v $n-certs:/certs $n-tools python /services.py > /dev/null
 for _ in $(seq 60); do docker logs $n-services 2>&1 | grep -q ready && break; sleep 0.5; done
 # The certificate for the mail stand-in exists only now.
 copy 1 "${quick[@]}"
@@ -117,18 +117,23 @@ during stopping signal TERM
 ended 1
 
 echo "4. Copy 1 may not take long enough"
-copy 1 -e WAVEFORM_SPEECH_FIXTURES_DELAY_SECONDS=40 -e WAVEFORM_SHUTDOWN_TIMEOUT_SECONDS=20
+# From here on both ask the stand-in of a speech provider, so that FFmpeg and the recordings sent there are tried too.
+paid=(-e WAVEFORM_SPEECH_FIXTURES=false -e WAVEFORM_GEMINI_API_KEY=two-copies-test
+  -e WAVEFORM_GEMINI_BASE_URL=http://provider.localhost:9700/v1beta)
+copy 1 "${paid[@]}" -e WAVEFORM_SHUTDOWN_TIMEOUT_SECONDS=20
+copy 2 "${paid[@]}"
 step two_copies account_check
 during interrupted signal TERM
 ended 1
+step two_copies deleted
 
 echo "Copy 1 is killed without a warning"
 short=(-e WAVEFORM_TTS_DEADLINE_SECONDS=60 -e WAVEFORM_STT_DEADLINE_SECONDS=60 -e WAVEFORM_IDEMPOTENCY_LEASE_SECONDS=60
-  -e WAVEFORM_GEMINI_TTS_TIMEOUT_SECONDS=1 -e WAVEFORM_ELEVENLABS_TIMEOUT_SECONDS=1 -e WAVEFORM_OPENAI_TTS_TIMEOUT_SECONDS=1
-  -e WAVEFORM_GEMINI_STT_TIMEOUT_SECONDS=1 -e WAVEFORM_OPENAI_STT_TIMEOUT_SECONDS=1 -e WAVEFORM_DEEPGRAM_TIMEOUT_SECONDS=1
+  -e WAVEFORM_GEMINI_TTS_TIMEOUT_SECONDS=12 -e WAVEFORM_ELEVENLABS_TIMEOUT_SECONDS=1 -e WAVEFORM_OPENAI_TTS_TIMEOUT_SECONDS=1
+  -e WAVEFORM_GEMINI_STT_TIMEOUT_SECONDS=12 -e WAVEFORM_OPENAI_STT_TIMEOUT_SECONDS=1 -e WAVEFORM_DEEPGRAM_TIMEOUT_SECONDS=1
   -e WAVEFORM_ACCOUNTS_TIMEOUT_SECONDS=2 -e WAVEFORM_BRIEFCASE_TIMEOUT_SECONDS=2 -e WAVEFORM_BRIEFCASE_DOWNLOAD_TIMEOUT_SECONDS=2
   -e WAVEFORM_AUDIO_TIMEOUT_SECONDS=5 -e WAVEFORM_DATABASE_STATEMENT_TIMEOUT_SECONDS=3)
-copy 1 "${short[@]}" -e WAVEFORM_SPEECH_FIXTURES_DELAY_SECONDS=20
+copy 1 "${paid[@]}" "${short[@]}"
 during killed signal KILL
 
 docker rm -f $n-1 $n-2 > /dev/null

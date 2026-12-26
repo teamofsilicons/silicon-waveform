@@ -4,8 +4,8 @@
 import sys
 import time
 
-from waveform_test import (BRIEFCASE, COPY, at_once, by_proof, call, check, counts, mails, request, signed_in, slow, until,
-                           webhook)
+from waveform_test import (BRIEFCASE, COPY, at_once, briefcase_file, by_proof, call, check, counts, mails, provider, request,
+                           signed_in, slow, until, webhook)
 
 TTS = "/api/v1/tts"
 
@@ -135,28 +135,54 @@ def stopping():
     check(speak(2, ada, "long-1").body == one[0].body, "copy 2 knows the result")
 
 
+def transcribe(copy, who, key, link):
+    return call(copy, "POST", "/api/v1/stt", who, {"file_url": link}, key)
+
+
 def interrupted():
-    """Copy 1 may take 20 seconds to stop, and its speech takes 40."""
-    ada = signed_in(1)
-    call(1, "GET", "/api/v1/me", ada)
+    """Both copies ask the stand-in of a speech provider now. two-copies.sh stops copy 1 after "RUNNING", and gives it 20 seconds."""
+    ada, interface = signed_in(1), by_proof(1)
+    ready(2)
+    spoken = speak(1, interface, "through-ffmpeg", "5 seconds")
+    check(spoken.status == 200 and spoken.body["provider"] == "gemini", "a provider speaks", spoken)
+    audio = call(2, "GET", "/api/v1/audio/" + spoken.body["request_id"], interface).raw
+    check(audio[:3] == b"ID3" or audio[0] == 255, f"FFmpeg makes an MP3 of it ({len(audio)} bytes, {spoken.body['duration_ms']} ms)", audio[:20])
+    link = briefcase_file(1, audio)
+    written = transcribe(1, ada, "written", link)
+    check(written.status == 200, "a provider writes down a recording", written)
+    check(provider()["uploaded"] == 1 and not provider()["files"], "and the recording is deleted there", provider())
+    before = provider()["spoken"]
+    slow(1, "provider")
+    both = at_once([lambda copy=copy: speak(copy, ada, "paid-once") for copy in (1, 2)])
+    check(sorted(one.status for one in both) == [200, 409] and provider()["spoken"] == before + 1, "the same request at both copies at once is paid once", both)
+
+    slow(40, "provider")
     start = time.monotonic()
 
     def told():
-        time.sleep(2)
+        until(lambda: provider()["files"], 10, "the recording is at the provider")
         print("RUNNING", flush=True)
 
-    answer, _ = at_once([lambda: speak(1, ada, "too-long"), told])
-    check(answer.status == 503 and answer.body["error"]["code"] == "service_restarting", f"it hears so after {time.monotonic() - start:.0f} s", answer)
-    check(answer.headers["retry-after"] is not None, "with the time to wait", answer.headers)
+    one, two, _ = at_once([lambda: speak(1, ada, "too-long"), lambda: transcribe(1, ada, "too-long-too", link), told])
+    for answer in (one, two):
+        check(answer.status == 503 and answer.body["error"]["code"] == "service_restarting" and answer.headers["retry-after"],
+              f"a request that takes too long hears so within {time.monotonic() - start:.0f} s, and when to ask again", answer)
+    slow(0, "provider")
     time.sleep(1)
-    again = speak(2, ada, "too-long")
-    check(again.status == 200, "the same Idempotency-Key runs at copy 2 at once", again)
+    check(speak(2, ada, "too-long").status == 200, "the same Idempotency-Key runs at copy 2 at once")
+    check(transcribe(2, ada, "too-long-too", link).status == 200, "for the recording as well")
+
+
+def deleted():
+    check(provider()["uploaded"] == 3 and not provider()["files"], "before copy 1 ended it deleted the recording at the provider", provider())
 
 
 def killed():
-    """Copy 1 is killed after "RUNNING". Speech takes 20 s there, and a request is held for WAVEFORM_IDEMPOTENCY_LEASE_SECONDS."""
+    """Copy 1 is killed after "RUNNING". A request there is held for WAVEFORM_IDEMPOTENCY_LEASE_SECONDS, here 60."""
     ada = signed_in(1)
     call(1, "GET", "/api/v1/me", ada)
+    before = provider()["spoken"]
+    slow(8, "provider")
     start = time.monotonic()
 
     def lost():
@@ -166,15 +192,17 @@ def killed():
             return None
 
     def told():
-        time.sleep(2)
+        until(lambda: provider()["spoken"] > before, 10, "the provider speaks")
         print("RUNNING", flush=True)
 
     answer, _ = at_once([lost, told])
     check(answer is None, "the connection breaks", answer)
+    slow(0, "provider")
     first = speak(2, ada, "killed")
     check(first.status == 409, "copy 2 thinks that it is still running", first)
     done = until(lambda: (lambda one: one if one.status != 409 else None)(speak(2, ada, "killed")), 200, "copy 2 takes over")
     check(done.status == 200, f"copy 2 ran it again; the answer came {time.monotonic() - start:.0f} s after the first try", done)
+    check(provider()["spoken"] == before + 2, "so the provider is paid twice")
 
 
 def again():

@@ -13,7 +13,7 @@ A pod is one running copy of the backend in its own small box. Kubernetes starts
 | [two-copies.sh](two-copies.sh) | Starts everything and runs all checks below |
 | [two_copies.py](two_copies.py) | The checks that several copies work as one |
 | [every_call.py](every_call.py) | Tries every API call, right and wrong. A call without a check here is a failure |
-| [services.py](services.py), [waveform_test.py](waveform_test.py) | Stand-ins for Silicon Accounts, Briefcase and the mail service, and what the checks share |
+| [services.py](services.py), [waveform_test.py](waveform_test.py) | Stand-ins for Silicon Accounts, Briefcase, a speech provider and the mail service, and what the checks share |
 | [pod.yml](../../.github/workflows/pod.yml) | Runs all tests on GitHub for the branch `next/pods` |
 
 ## How it works
@@ -31,7 +31,7 @@ Without a command it does both, as today's single server does.
 
 **Timed work** runs inside every copy, and each piece is taken by one of them. A bug report is claimed for two minutes before it is mailed. The check for deleted accounts belongs to the copy that comes first in a minute.
 
-**Database connections:** 5 per copy. No request holds one while it waits for another service or for a second connection.
+**Database connections:** 5 per copy. No request holds one while it waits for a second one. Only renewing an account's access to Briefcase holds one while Silicon Accounts answers, for at most two requests per copy at once.
 
 **Stopping** (`SIGTERM`):
 
@@ -51,11 +51,11 @@ Without a command it does both, as today's single server does.
 bash deploy/pods/two-copies.sh
 ```
 
-It needs Docker, builds the image, and starts Postgres, the stand-ins, and two copies with a read-only disk and without administrator rights. Speech is prerecorded, so nothing is paid. It opens no port and removes everything it started. It checks:
+It needs Docker, builds the image, and starts Postgres, the stand-ins, and two copies with a read-only disk and without administrator rights. No real provider is asked, so nothing is paid. It opens no port and removes everything it started. It checks:
 
 1. What one copy saves, the other has at once: history, kept audio, answers, sign-outs, limits.
 2. Timed work happens once: mails and account checks.
-3. A copy is told to stop in the middle of long requests, and none of them fails.
+3. A copy is told to stop in the middle of long requests, and none of them fails. When they take too long for it, they say so, and recordings at the provider are deleted.
 4. Both copies start again with nothing kept, and everything is still there.
 5. A copy starts and is ready while Silicon Accounts does not answer.
 

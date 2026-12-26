@@ -4,18 +4,16 @@
 Run by two-copies.sh. The calls go to both copies in turn. The list of calls comes from the router's own source, and a call
 that has no test here makes the run fail."""
 
-import base64
 import itertools
 import re
 import time
 import uuid
 
-from waveform_test import BRIEFCASE, by_proof, check, call, mails, request, signed_in, until, webhook
+from waveform_test import BRIEFCASE, briefcase_file, by_proof, call, check, mails, signed_in, until, webhook
 
 copies = itertools.cycle((1, 2))
 tried = set()
 ada, bob, robot = signed_in(20), signed_in(21), signed_in("S20")  # the Silicon S20 is ada's
-MP3 = ("audio/mpeg", b"ID3")
 
 
 def t(method, route, expected, what, who=None, body=None, key=None, query="", **parts):
@@ -95,11 +93,7 @@ def speech():
     check(wrong.status in (400, 404), f"GET    {route}: no id at all ({wrong.status})", wrong)
 
     route = "/api/v1/stt"
-    media = base64.b64encode(audio.raw).decode()
-    def upload(owner, handle):
-        return request(f"{BRIEFCASE}/_stub/files", "POST", {"owner_uuid": owner, "owner_id": handle, "app": "waveform", "name": f"{key()}.mp3",
-                                                           "content_type": "audio/mpeg", "base64": media}).body["permanent_url"]
-    own, foreign, mine = upload("U20", "c:user-20"), upload("U21", "c:user-21"), key()
+    own, foreign, mine = briefcase_file(20, audio.raw), briefcase_file(21, audio.raw), key()
     written = t("POST", route, 200, "signed in", ada, {"file_url": own}, mine).body
     assert written["transcript"], written
     assert t("POST", route, 200, "the same again gives the same", ada, {"file_url": own}, mine).body == written

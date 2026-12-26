@@ -1,5 +1,6 @@
 """What the tests in this folder share: calling the copies and the stand-ins, and saying what was checked."""
 
+import base64
 import concurrent.futures
 import hashlib
 import hmac
@@ -76,8 +77,19 @@ def mails():
     return request(f"{ACCOUNTS}/_test/mails").body
 
 
-def slow(seconds):
-    request(f"{ACCOUNTS}/_test/slow", "POST", {"seconds": seconds})
+def provider():
+    return request(f"{ACCOUNTS}/_test/provider").body
+
+
+def slow(seconds, what="seconds"):
+    request(f"{ACCOUNTS}/_test/slow", "POST", {what: seconds})
+
+
+def briefcase_file(number, audio):
+    """Puts an MP3 into the Waveform folder of a Carbon and returns its link."""
+    file = {"owner_uuid": f"U{number}", "owner_id": f"c:user-{number}", "app": "waveform", "name": f"{uuid.uuid4()}.mp3",
+            "content_type": "audio/mpeg", "base64": base64.b64encode(audio).decode()}
+    return request(f"{BRIEFCASE}/_stub/files", "POST", file).body["permanent_url"]
 
 
 def check(right, what, got=""):
