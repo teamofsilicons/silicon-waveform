@@ -5,6 +5,7 @@ import concurrent.futures
 import hashlib
 import hmac
 import json
+import os
 import sys
 import time
 import traceback
@@ -102,6 +103,8 @@ def check(right, what, got=""):
     print(f"  {'ok  ' if right else 'FAIL'}  {what}{'' if right else f': {str(got)[:1500]}'}", flush=True)
     if not right:
         failures.append(what)
+        if os.environ.get("GITHUB_ACTIONS"):  # shows it on the pull request
+            print(f"::error::{what}: {str(got)[:700]!r}", flush=True)
 
 
 def sure(right, got=""):

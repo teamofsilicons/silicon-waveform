@@ -14,14 +14,14 @@ part() { # FUNCTION TITLE
   echo; echo "== $2"
   set +e; trap - ERR
   (set -e; "$1"); local code=$?
-  if [ $code != 0 ]; then failures+=("$2"); echo "  FAIL  this part ended with an error"; logs; fi
+  if [ $code != 0 ]; then failures+=("$2"); echo "  FAIL  this part ended with an error"; logs; [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::$2: $(logs | tail -c 1500 | tr '\n' ' ')"; fi
   set -e; trap failed ERR
 }
 # during STEP COMMAND...: runs the command once the step says that its requests are running
 during() {
   local step=$1; shift
   docker rm -f $n-step > /dev/null 2>&1 || true
-  docker run -d --name $n-step --network $n $n-tools python /two_copies.py "$step" > /dev/null
+  docker run -d --name $n-step --network $n -e GITHUB_ACTIONS $n-tools python /two_copies.py "$step" > /dev/null
   for _ in $(seq 60); do docker logs $n-step 2>&1 | grep -q RUNNING && break; sleep 0.5; done
   "$@"
   local end; end=$(docker wait $n-step)

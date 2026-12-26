@@ -55,7 +55,7 @@ copy() {
   docker rm -f $n-"$c" > /dev/null 2>&1 || true
   docker run -d --name $n-"$c" "${settings[@]}" "$@" "$image" serve > /dev/null
 }
-step() { docker run --rm --name $n-step --network $n $n-tools python "/$1.py" "${@:2}"; }
+step() { docker run --rm --name $n-step --network $n -e GITHUB_ACTIONS $n-tools python "/$1.py" "${@:2}"; }
 # services: starts the stand-ins and waits for them
 services() {
   docker run -d --name $n-services --network $n --network-alias accounts.localhost --network-alias pages.localhost \
