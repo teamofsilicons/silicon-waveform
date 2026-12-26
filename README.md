@@ -64,7 +64,7 @@ The base URL is `https://backend.waveform.teamofsilicons.com/api/v1`.
 Every route except discovery takes exactly one credential: `Authorization: Bearer <access token>`, a Silicon Accounts
 access token issued to `waveform`, or, on the speech routes, `Authorization: Proof sap_…`, a User verification proof
 another app holds for an account. Speech also needs an `Idempotency-Key`. Operational probes are outside the product
-API: `GET /health/live` and `GET /health/ready`. Silicon Accounts posts signed account events to `POST /webhooks/accounts`.
+API: `GET /healthz` (it runs) and `GET /readyz` (it can work); `/health/live` and `/health/ready` are their older names. Silicon Accounts posts signed account events to `POST /webhooks/accounts`.
 
 ## Provider order
 

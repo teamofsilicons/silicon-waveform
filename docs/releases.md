@@ -86,8 +86,7 @@ Breaking for every consumer: old addresses and setting names are gone, so client
   to `/webhooks/accounts` there.
 - **CLI.** `--waveform-backend-url` and `--accounts-backend-url`, `SILICON_WAVEFORM_BACKEND_URL` and
   `SILICON_ACCOUNTS_BACKEND_URL`, and saved settings (`waveform config accounts-backend-url URL`) replace
-  `--url`, `--accounts-url`, `WAVEFORM_URL` and `ACCOUNTS_URL`. Sign-ins are saved per Silicon Accounts backend, so every
-  profile signs in once more.
+  `--url`, `--accounts-url`, `WAVEFORM_URL` and `ACCOUNTS_URL`. Saved sign-ins go on working: nobody signs in again.
 - **Rust client.** `DEFAULT_API_URL` is the new address, and `DEFAULT_ACCOUNTS_BACKEND_URL` is what `SignIn::new` takes.
   `DEFAULT_ACCOUNTS_URL` stays the public origin and the issuer.
 - **Service.** `SILICON_WAVEFORM_BACKEND_URL`, `SILICON_ACCOUNTS_BACKEND_URL`, `SILICON_BRIEFCASE_BACKEND_URL` and

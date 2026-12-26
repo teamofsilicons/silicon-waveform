@@ -16,7 +16,7 @@ backend address is all the CLI needs.
 `waveform config show` prints the effective values. The CLI keeps its sign-ins in private files under the state
 home's `.waveform/dir` (`0600` files in a `0700` directory), one per Silicon Accounts backend and profile, so a
 development sign-in never replaces a production one and no token reaches a Silicon Accounts that did not issue it.
-After changing the address, sign in again. Plain `http://` URLs are accepted only for this machine.
+To use another Silicon Accounts, sign in there. Plain `http://` URLs are accepted only for this machine.
 
 ## Updates
 
@@ -47,9 +47,9 @@ only backends. The defaults are in one file per program: `src/endpoints.rs`, `cl
 | `WAVEFORM_ACCOUNTS_TIMEOUT_SECONDS` | `5` | Timeout of each call to Silicon Accounts (1–60). |
 | `WAVEFORM_PROOF_ISSUERS` | empty: every proof is refused | Apps allowed to call Waveform for an account with a User verification proof, per scope, for example `waveform.tts=interface;waveform.stt=interface,dm`. |
 
-For a Silicon Accounts of your own, set only `SILICON_ACCOUNTS_BACKEND_URL`: at start Waveform reads the issuer and the
-address of the signing keys from its `/.well-known/openid-configuration`, and refuses to start when that is not
-possible. The issuer of the public Silicon Accounts is `https://accounts.teamofsilicons.com`; it is a name to
+For a Silicon Accounts of your own, set only `SILICON_ACCOUNTS_BACKEND_URL`: Waveform reads the issuer and the address
+of the signing keys from its `/.well-known/openid-configuration` when it needs them first. It starts without Silicon
+Accounts too, and tries again until it answers. The issuer of the public Silicon Accounts is `https://accounts.teamofsilicons.com`; it is a name to
 compare, not the address Waveform calls.
 
 The address is an origin without a path. Plain `http` is accepted only for a loopback host
@@ -73,6 +73,10 @@ Waveform's app at Silicon Accounts needs:
 | `WAVEFORM_ENCRYPTION_KEY` | required in production | 64 lowercase hex characters (`openssl rand -hex 32`). Encrypts saved provider keys and Waveform's Briefcase access. Losing it loses every saved key. |
 | `WAVEFORM_IDEMPOTENCY_DIGEST_KEY` | required | Independent secret of at least 32 bytes. Keep it through rotations for the idempotency retention. |
 | `WAVEFORM_SPEECH_FIXTURES` | `false` | Development and CI only (refused in production): every speech request returns the prerecorded fixtures instead of calling a paid provider. |
+| `WAVEFORM_SPEECH_FIXTURES_DELAY_SECONDS` | `0` | Only with the fixtures: how long each prerecorded answer takes, to test slow requests. |
+| `WAVEFORM_DATABASE_MAX_CONNECTIONS` | `5` with `serve`, `16` without a command | The most database connections of one copy. |
+| `WAVEFORM_SHUTDOWN_DELAY_SECONDS` | `5` with `serve`, `0` without a command | After SIGTERM, how long new requests are still taken while `/readyz` already says no (0–60). |
+| `WAVEFORM_SHUTDOWN_TIMEOUT_SECONDS` | `580` with `serve`, `30` without a command | How long running requests and background work may take after SIGTERM, all together (up to 900). |
 
 ### Silicon Briefcase
 
@@ -96,12 +100,14 @@ Waveform records no telemetry: the service, the CLI and the client send no usage
 ### Operator commands
 
 ```sh
-waveform-api migrate                                        # apply the database migrations and exit
+waveform-api serve                                          # serve the API as one of several copies
+waveform-api migrate                                        # update the database once and exit; needs only its address
 waveform-api link-identities --file mapping.csv --dry-run   # preview linking earlier accounts' data
 waveform-api contracts deprecate v1 --successor v2          # deprecate an API version
 ```
 
-They read the same environment as the service.
+They read the same environment as the service. `serve` changes nothing in the database's structure and refuses to start
+when `migrate` has not run. `waveform-api` without a command does both, as a single server always did.
 
 ## Bug reports
 

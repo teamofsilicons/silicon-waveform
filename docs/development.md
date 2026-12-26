@@ -17,7 +17,9 @@ development Silicon Accounts with deterministic speech fixtures, follow [testing
 
 The backend is a Rust library and an API process. The client is a stateless Rust library; the CLI owns local sign-ins
 and is built only on the client, so it has no feature the client lacks. Silicon Apps installs and updates the CLI.
-Database migrations are forward-only and applied at startup (or with `waveform-api migrate`). Never edit
+Database migrations are forward-only and applied with `waveform-api migrate` (or at startup without a command). They
+only add: the version before is still running at that moment. What several copies share is in PostgreSQL, never in a
+copy's memory ([pods](../deploy/pods/README.md)). Never edit
 `UNDERSTANDING.md`: it is the Carbon-owned requirements source.
 
 ## Integration requirements
