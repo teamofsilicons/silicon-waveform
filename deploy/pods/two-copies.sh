@@ -122,7 +122,7 @@ practice() {
   docker rm -f $n-1 $n-2 > /dev/null 2>&1 || true
   accounts 540 544
   sql "INSERT INTO waveform_shared_limits(name, window_started, used) VALUES ('old', now()-interval '1 day', 1)" > /dev/null
-  copy 1 "${quick[@]}" -e WAVEFORM_TIMED_WORK=false -e WAVEFORM_IDEMPOTENCY_CLEANUP_INTERVAL_SECONDS=5
+  copy 1 "${quick[@]}" -e WAVEFORM_TIMED_WORK=false -e WAVEFORM_IDEMPOTENCY_CLEANUP_INTERVAL_SECONDS=10
   step two_copies practice
   docker logs $n-1 2>&1 | grep -q 'WAVEFORM_TIMED_WORK is off'
   [ "$(sql "SELECT count(*) FROM waveform_shared_limits WHERE name='old'")" = 1 ]

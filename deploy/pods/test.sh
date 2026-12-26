@@ -10,8 +10,8 @@ log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 bash deploy/pods/two-copies.sh "$image" 2>&1 | tee "$log"
 passed=$(grep -c '^  ok ' "$log" || true)
-if [ "$passed" -lt 150 ] || grep -q '^  FAIL' "$log" || ! grep -qx 'All parts passed.' "$log"; then
-  echo "FAILED: only $passed checks passed, and there are more than 150"
+if [ "$passed" -lt 250 ] || grep -q '^  FAIL' "$log" || ! grep -qx 'All parts passed.' "$log"; then
+  echo "FAILED: only $passed checks passed, and there are more than 250"
   exit 1
 fi
 echo "$passed checks passed"

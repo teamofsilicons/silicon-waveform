@@ -107,24 +107,30 @@ jobs:
           compression-level: 0
           retention-days: 1
   copies:
-    name: ${{ matrix.name }}
+    name: Backend tests against the image
     needs: image
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Backend tests against the image, script: test.sh }
-          - { name: Measure one copy, script: measure.sh }
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: image
       - run: zstd -dc image.tar.zst | docker load
-      - name: ${{ matrix.name }}
-        shell: bash
+      - run: bash deploy/pods/test.sh waveform-pods
+  measure: # only for a commit that says [measure]
+    name: Measure one copy
+    if: contains(github.event.head_commit.message, '[measure]')
+    needs: image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+      - run: zstd -dc image.tar.zst | docker load
+      - shell: bash
         run: |
-          bash deploy/pods/${{ matrix.script }} waveform-pods | tee result.txt
-          echo "::notice::$(tail -40 result.txt | tr '\n' '~' | sed 's/~/%0A/g')"
+          bash deploy/pods/measure.sh waveform-pods | tee result.txt
+          echo "::notice::$(tail -60 result.txt | tr '\n' '~' | sed 's/~/%0A/g')"
