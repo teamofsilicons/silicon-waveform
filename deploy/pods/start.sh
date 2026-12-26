@@ -17,7 +17,7 @@ failed() { trap - ERR; logs; }
 trap clean EXIT
 trap failed ERR
 clean
-[ $# -gt 0 ] || docker build -q -f deploy/pods/Dockerfile -t "$image" .
+[ $# -gt 0 ] || docker build -q -t "$image" .
 docker build -q -t $n-tools -f - . > /dev/null << 'EOF'
 FROM python:3.13-alpine
 RUN apk add --no-cache openssl

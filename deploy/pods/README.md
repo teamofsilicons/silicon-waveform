@@ -8,7 +8,7 @@ A pod is one running copy of the backend in its own small box. Kubernetes starts
 
 | File | What it is |
 | --- | --- |
-| [Dockerfile](Dockerfile) | Builds the image: the program, FFmpeg, and a small Debian |
+| [Dockerfile](../../Dockerfile) | Builds the image: the program, FFmpeg, and a small Debian |
 | [pod.yaml](../pod.yaml) | What the program needs, for the infrastructure project |
 | [test.sh](test.sh) | The one command for all tests against a finished image |
 | [two-copies.sh](two-copies.sh) | Starts everything and runs all checks below |

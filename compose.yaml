@@ -20,6 +20,7 @@ services:
   waveform:
     build:
       context: .
+    command: [] # without a command it updates the database first, and then serves
     depends_on:
       postgres:
         condition: service_healthy
@@ -36,6 +37,7 @@ services:
       WAVEFORM_FFMPEG_PATH: /usr/bin/ffmpeg
       WAVEFORM_LOG_FILTER: silicon_waveform=debug,tower_http=info
       WAVEFORM_LOG_JSON: "false"
+      WAVEFORM_REQUIRE_FULL_PROVIDER_CHAIN: "false"
       WAVEFORM_GEMINI_API_KEY: ${WAVEFORM_GEMINI_API_KEY:-}
       WAVEFORM_ELEVENLABS_API_KEY: ${WAVEFORM_ELEVENLABS_API_KEY:-}
       WAVEFORM_OPENAI_API_KEY: ${WAVEFORM_OPENAI_API_KEY:-}
