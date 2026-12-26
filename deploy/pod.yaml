@@ -16,7 +16,7 @@ env:                       # the image already sets the environment, the port, J
   SILICON_BRIEFCASE_BACKEND_URL: Where Briefcase answers
   SILICON_BRIEFCASE_URL: The address that links to files in Briefcase begin with
   WAVEFORM_APP_ID: The app ID of Waveform in Accounts
-  WAVEFORM_PROOF_ISSUERS: Which other apps may ask for speech for an account. Empty means none, so production must set it
+  WAVEFORM_PROOF_ISSUERS: Which other apps may ask for speech for an account. Empty means none, as on today's server
   WAVEFORM_DATABASE_MAX_CONNECTIONS: The most database connections of one copy
   WAVEFORM_TIMED_WORK: Set to false, it switches off mails, the account check and deleting expired rows. For practice copies of live data
   WAVEFORM_LOG_FILTER: How much it writes to the log
