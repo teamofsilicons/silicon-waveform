@@ -190,7 +190,7 @@ impl ControlState {
             .map_err(|_| {
                 ControlError::unavailable("postmark_unavailable", "Postmark is unavailable.")
             })?;
-        let response=client.post(mail.endpoint.clone()).header("X-Postmark-Server-Token",mail.token.expose_secret()).json(&json!({"From":"waveform@teamofsilicons.com","To":"saketdev12@gmail.com,shubhastro2@gmails.com,bugs@teamofsilicons.com","Subject":format!("Waveform bug report {id}"),"TextBody":format!("Report: {id}\nVersion: {}\n\n{}\n\nPR: {}",payload["client_version"].as_str().unwrap_or_default(),payload["message"].as_str().unwrap_or_default(),payload["pr"].as_str().unwrap_or("No PR attached")),"MessageStream":"outbound","TrackOpens":false,"TrackLinks":"None","Metadata":{"report_id":id.to_string()}})).send().await;
+        let response=client.post(mail.endpoint.clone()).header("X-Postmark-Server-Token",mail.token.expose_secret()).json(&json!({"From":"waveform@teamofsilicons.com","To":"saketdev12@gmail.com,shubhastro2@gmail.com,bugs@teamofsilicons.com","Subject":format!("Waveform bug report {id}"),"TextBody":format!("Report: {id}\nVersion: {}\n\n{}\n\nPR: {}",payload["client_version"].as_str().unwrap_or_default(),payload["message"].as_str().unwrap_or_default(),payload["pr"].as_str().unwrap_or("No PR attached")),"MessageStream":"outbound","TrackOpens":false,"TrackLinks":"None","Metadata":{"report_id":id.to_string()}})).send().await;
         let sent = match response {
             Ok(r) if r.status().is_success() => r
                 .json::<Value>()
