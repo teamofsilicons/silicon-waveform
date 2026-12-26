@@ -1,46 +1,52 @@
 # Running Waveform's backend
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
-Files for the servers Waveform runs on, or ran on. Nothing here runs by itself: merging to `main` changes no server.
+Since 26 December 2026 the backend runs as an image in a Kubernetes cluster on AWS, in Mumbai. The pages are on Vercel
+([`web`](../web/README.md#deployment)): a merge into `main` that changes `web` goes live there by itself
+([`website.yml`](../.github/workflows/website.yml)).
 
-| Folder | What it is | Today |
+| Here | What it is | Today |
 | --- | --- | --- |
-| [`shared-server/`](shared-server/README.md) | How the backend runs on the shared server: web address, start-up and limits | The plan for the next release, with its steps. Changing it changes nothing on the server |
-| [`native/`](native/README.md) | Tools that install, move and upgrade the API on a server of its own | For that kind of server, not for the shared one |
+| [`pod.yaml`](pod.yaml) | What the backend needs: address, settings, memory, number of copies | In use |
+| [`pods/`](pods/README.md) | How the image works, and all its tests | In use |
+| [`shared-server/`](shared-server/README.md) | How the backend ran on a server shared with other products | Not in use |
+| [`native/`](native/README.md) | Tools that install, move and upgrade the API on a server of its own | Not in use |
 | [`parallel/`](parallel/README.md) | The first start of the Silicon Accounts version, in October 2026 | Done. Kept as a record |
-| [`aws/`](aws/README.md) | A template and installer that build a whole server from nothing | Not in use. That server is gone |
+| [`aws/`](aws/README.md) | A template and installer that build a whole server from nothing | Not in use |
 
 ## How it works
 
-1. The **Build native backend bundle** workflow (`.github/workflows/backend-release.yml`), started by hand, builds the API
-   for ARM Linux and packs FFmpeg, checksums and the start-up file with it.
-2. On the live server each build has its own folder in `/opt/waveform-accounts/releases`, and the link `current` points to
-   the running one. `waveform-accounts.service` starts it.
-3. Caddy receives the web traffic for `backend.waveform.teamofsilicons.com` and sends it to the API. The pages are on Vercel.
-4. When it starts, the API updates its database tables by itself.
+1. A pull request that changes the backend is tested by [`backend.yml`](../.github/workflows/backend.yml): the Rust tests,
+   then the finished image.
+2. After the merge into `main`, the same workflow builds the image again, tests it and stores it.
+3. The repository's variable `SILICON_DEPLOYS` decides what follows. With `images`, as today, nothing goes live by a merge: a
+   person chooses when the new image starts. With `on`, it goes live by itself.
+4. Before a new version starts, `migrate` updates the database.
+
+The cluster and the way to it belong to
+[silicon-infrastructure](https://github.com/teamofsilicons/silicon-infrastructure/blob/main/DEPLOYS.md), for all our apps.
 
 ## Test it
 
 ```sh
-python3 deploy/native/test_upgrade.py
-python3 deploy/native/test_accounts_cutover.py
+bash deploy/pods/two-copies.sh   # needs only Docker
 ```
 
-CI runs both. The other scripts have no tests.
+CI also runs the tests of the older tools, `native/test_upgrade.py` and `native/test_accounts_cutover.py`.
 
 ## Settings and addresses
 
-The names of the live settings are in [`shared-server/README.md`](shared-server/README.md#setting-names); what each does is in
-[`docs/configuration.md`](../docs/configuration.md). The values are only on the server.
+The names of the settings are in [`pod.yaml`](pod.yaml); what each does is in
+[`docs/configuration.md`](../docs/configuration.md). The values are never in this repository.
 
 ## Where data is kept
 
-In PostgreSQL on the server. Recordings are in each account's Briefcase files.
+In PostgreSQL. Recordings are in each account's Briefcase files.
 
 ## Things that surprise people
 
-- `native/upgrade.py` works on `/opt/waveform`, and the live server uses `/opt/waveform-accounts`. This repository has no
-  script yet that releases to the shared server.
-- Database changes only go forward. An older API may not work with a newer database, so make a backup first.
+- A change of only `.md` files builds no image.
+- Database changes only go forward. From 0.8.0 on, an older version can start on a newer database; versions up to 0.7.1
+  cannot.
 - `docs/migration/cutover.md` is the runbook of the move to Silicon Accounts. That move is finished.

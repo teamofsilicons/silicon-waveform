@@ -1,5 +1,7 @@
 # Native API deployment
 
+> Not in use since 26 December 2026: the backend now runs [as an image in Mumbai](../README.md). Kept as a record.
+
 The API runs directly as `/opt/waveform/current/bin/waveform-api` under `waveform-api.service`, using the dedicated
 `waveform` account. PostgreSQL and the shared Caddy run as containers beside it; the API unit follows
 the PostgreSQL service lifecycle and binds only the private Docker bridge gateway, where Caddy reaches it. There is no

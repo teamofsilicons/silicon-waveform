@@ -39,7 +39,7 @@ and records of earlier releases are in [`docs/history/`](docs/history/).
 | [`cli/`](cli/src/README.md) | The `waveform` command |
 | [`client/`](client/src/README.md) | The Rust client, which the command is built on |
 | [`docs/`](docs/README.md), [`docs-site/`](docs-site/README.md) | The guides, and the site that shows them |
-| [`deploy/`](deploy/README.md) | Files for the servers |
+| [`deploy/`](deploy/README.md) | How the backend runs, and files of earlier servers |
 | `migrations/`, `tests/` | The backend's database changes and its database tests |
 | `scripts/`, `packaging/` | Local set-up, checks and release packages |
 
@@ -160,7 +160,8 @@ cargo deny check
 
 - The CLI ships through Silicon Apps: `scripts/package-apps.sh` builds one `apps.yaml` archive per target, and the
   release workflow builds all six. See [releases](docs/releases.md).
-- The service runs on a server shared with other products: [`deploy/shared-server`](deploy/shared-server/README.md).
-  [`deploy`](deploy/README.md) explains the other folders. The one-time move to Silicon Accounts is the
+- The service runs as an image on AWS in Mumbai: [`deploy`](deploy/README.md) explains how, and
+  [`deploy/pods`](deploy/pods/README.md) how the image works. The website runs on Vercel:
+  [`web`](web/README.md#deployment). The one-time move to Silicon Accounts is the
   [cutover runbook](docs/migration/cutover.md).
 - Configuration: [`docs/configuration.md`](docs/configuration.md) and [`.env.example`](.env.example).

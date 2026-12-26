@@ -1,5 +1,7 @@
 # Waveform on the shared server
 
+> Not in use since 26 December 2026: the backend now runs [as an image in Mumbai](../README.md). Kept as a record.
+
 How Waveform's backend runs on the shared server once the pages have moved to Vercel. The starting point was a copy of
 the live server from 26 December 2026; "What changes on the server" lists the differences. The server also runs other
 products; only Waveform's part is here. Changing these files changes nothing on the server.

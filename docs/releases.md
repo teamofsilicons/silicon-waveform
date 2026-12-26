@@ -2,8 +2,8 @@
 
 Waveform ships four things: the `waveform` CLI (through Silicon Apps, and as `waveform-cli` on crates.io), the Rust
 client `silicon-waveform-client` (crates.io), the service `waveform-api` (on AWS, at
-`backend.waveform.teamofsilicons.com`) and the website (on Vercel, at `waveform.teamofsilicons.com`). Nothing in this
-repository publishes or deploys by itself: every upload and deployment below is a reviewed step a Carbon runs.
+`backend.waveform.teamofsilicons.com`) and the website (on Vercel, at `waveform.teamofsilicons.com`). The CLI and the
+client are published by hand, with the steps below.
 
 ## Versions
 
@@ -71,10 +71,8 @@ Installed copies update within about a minute of a production release: Silicon A
 
 ## Deploy the service and the website
 
-Build the native bundle with the **Build native backend bundle** workflow and deploy it with
-[`deploy/native`](../deploy/native/README.md): `upgrade.py` for a release. The website is the Vercel project with root
-`web` ([its README](../web/README.md#deployment) lists the settings). The 0.6.0 release moves to Silicon Accounts once, with `accounts_cutover.py`, in the order the
-[cutover runbook](migration/cutover.md) gives.
+The service runs as an image on AWS in Mumbai, and the website runs on Vercel. The repository describes how each is
+deployed: [the service](../deploy/README.md) and [the website](../web/README.md#deployment).
 
 ## 0.8.0: one address rule
 
