@@ -8,8 +8,8 @@ on:
     branches: [main]
 permissions:
   contents: read
-concurrency:
-  group: backend-${{ github.ref }}
+concurrency: # a new push to a pull request stops its older run; on main every push is tested to the end
+  group: backend-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 defaults:
   run:
@@ -29,13 +29,10 @@ jobs:
       - id: look
         env:
           BEFORE: ${{ github.event.before }}
-        run: |
-          # A pull request is checked out as merged with its target, so the first parent is the target.
-          git cat-file -e "$BEFORE^{commit}" 2> /dev/null || BEFORE=$(git rev-parse HEAD^1)
-          [ "$GITHUB_EVENT_NAME" = push ] || BEFORE=$(git rev-parse HEAD^1)
-          git diff --name-only --no-renames "$BEFORE" HEAD > files.txt
-          backend='^(src/|migrations/|tests/|deploy/pods/|deploy/pod\.yaml$|Cargo\.(toml|lock)$|rust-toolchain\.toml$|Dockerfile$|compose\.yaml$|\.dockerignore$|scripts/[a-z_]*(uuid|briefcase)[a-z_]*\.py$|\.github/workflows/backend\.yml$)'
-          if grep -v '\.md$' files.txt | grep -E "$backend"; then echo "backend=true" >> "$GITHUB_OUTPUT"; else echo "Nothing in the backend changed."; fi
+        # `[^d]$` leaves out the .md files.
+        run: >-
+          bash .github/changed.sh backend
+          '^((src|migrations|tests|deploy/pods)/.*[^d]$|(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|Dockerfile|\.dockerignore|compose\.yaml|deploy/pod\.yaml)$|scripts/.*(uuid|briefcase).*\.py$|\.github/(changed\.sh|workflows/backend\.yml)$)'
   rust:
     name: Rust tests and lint
     needs: changed

@@ -8,13 +8,36 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
+concurrency: # a new push to a pull request stops its older run; on main every push is tested to the end
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
-# The backend's own tests are in backend.yml, which runs only when the backend changes.
+# The backend's own tests are in backend.yml. Here a job runs only when its part changed, and one after the other, because
+# all our projects share GitHub's computers.
 jobs:
+  changed:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      cli: ${{ steps.look.outputs.cli }}
+      web: ${{ steps.look.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: look
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: >-
+          bash .github/changed.sh
+          cli '^((client|cli|docs|packaging|scripts|deploy/native)/|(Cargo\.lock|deny\.toml|rust-toolchain\.toml|\.github/changed\.sh|\.github/workflows/ci\.yml)$)'
+          web '^((web|docs-site|docs)/|(openapi\.yaml|\.github/changed\.sh|\.github/workflows/ci\.yml)$)'
+
   quality:
+    needs: changed
+    if: needs.changed.outputs.cli == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -48,6 +71,8 @@ jobs:
   silicon-apps-package:
     # The release workflow packs every target; this packs the static Linux CLI on each change so a broken manifest,
     # packer or discovery command fails here first.
+    needs: [changed, quality]
+    if: ${{ !cancelled() && needs.changed.outputs.cli == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -74,7 +99,10 @@ jobs:
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("cli/Cargo.toml", "rb"))["package"]["version"])')
           scripts/package-apps.sh "$version" linux-x86_64 cli/target/x86_64-unknown-linux-musl/debug/waveform
 
+  # Take `next/pods` out of the two conditions for the website when that branch is merged.
   container:
+    needs: [changed, silicon-apps-package]
+    if: ${{ !cancelled() && needs.changed.outputs.web == 'true' && github.head_ref != 'next/pods' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -82,6 +110,8 @@ jobs:
         run: docker build --tag si:silicon-waveform-frontend web
 
   web-builds:
+    needs: [changed, container]
+    if: ${{ !cancelled() && needs.changed.outputs.web == 'true' && github.head_ref != 'next/pods' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
