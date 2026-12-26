@@ -6,3 +6,4 @@ Silicon Waveform has moved. This version talks to its new address, https://backe
 - New names for the addresses, only for those who set them: --waveform-backend-url and --accounts-backend-url, SILICON_WAVEFORM_BACKEND_URL and SILICON_ACCOUNTS_BACKEND_URL, or "waveform config". "--url", "--accounts-url", WAVEFORM_URL and ACCOUNTS_URL are gone.
 - After "waveform logout" the old sign-in is refused within 30 seconds.
 - For Linux, macOS and Windows, each on 64-bit Intel and ARM.
+- The package for Macs with Apple chips was built and tested on our own Mac, all others on GitHub, all from the same commit.
