@@ -6,7 +6,7 @@ Files for the servers Waveform runs on, or ran on. Nothing here runs by itself: 
 
 | Folder | What it is | Today |
 | --- | --- | --- |
-| [`shared-server/`](shared-server/README.md) | The web address, start-up and limit settings of the live server | In use. A copy: changing it changes nothing on the server |
+| [`shared-server/`](shared-server/README.md) | How the backend runs on the shared server: web address, start-up and limits | The plan for the next release, with its steps. Changing it changes nothing on the server |
 | [`native/`](native/README.md) | Tools that install, move and upgrade the API on a server of its own | For that kind of server, not for the shared one |
 | [`parallel/`](parallel/README.md) | The first start of the Silicon Accounts version, in October 2026 | Done. Kept as a record |
 | [`aws/`](aws/README.md) | A template and installer that build a whole server from nothing | Not in use. That server is gone |
@@ -17,7 +17,7 @@ Files for the servers Waveform runs on, or ran on. Nothing here runs by itself: 
    for ARM Linux and packs FFmpeg, checksums and the start-up file with it.
 2. On the live server each build has its own folder in `/opt/waveform-accounts/releases`, and the link `current` points to
    the running one. `waveform-accounts.service` starts it.
-3. Caddy receives the web traffic and sends each address to its program.
+3. Caddy receives the web traffic for `backend.waveform.teamofsilicons.com` and sends it to the API. The pages are on Vercel.
 4. When it starts, the API updates its database tables by itself.
 
 ## Test it
@@ -36,8 +36,7 @@ The names of the live settings are in [`shared-server/README.md`](shared-server/
 
 ## Where data is kept
 
-In PostgreSQL on the server. Recordings are in each account's Briefcase files. Browser sign-ins of the website are in
-`/var/lib/waveform-browser-sessions`.
+In PostgreSQL on the server. Recordings are in each account's Briefcase files.
 
 ## Things that surprise people
 

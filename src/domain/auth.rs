@@ -342,7 +342,7 @@ impl AuthFailure {
             | Self::WrongAudience
             | Self::WrongIssuer
             | Self::UnknownSigningKey => {
-                "Get a token issued to app waveform by the Silicon Accounts deployment configured in ACCOUNTS_URL, then retry."
+                "Get a token issued to app waveform by the Silicon Accounts deployment configured in SILICON_ACCOUNTS_BACKEND_URL, then retry."
             }
             Self::TokenExpired => {
                 "Refresh the sign-in with its refresh token (once, single-flight) or sign in again."

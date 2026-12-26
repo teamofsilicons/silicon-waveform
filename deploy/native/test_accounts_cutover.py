@@ -53,7 +53,7 @@ class AccountsEnvFileTests(unittest.TestCase):
             (f"WAVEFORM_APP_SECRET={SECRET}\n", 0o600, "must set WAVEFORM_ACCOUNTS_WEBHOOK_SECRET"),
             (good.replace(SECRET, "sa_app_short"), 0o600, "at least 32 characters"),
             (good.replace(WEBHOOK, "w" * 40), 0o600, "whsec_"),
-            (good + "ACCOUNTS_URL=http://accounts.example\n", 0o600, "https://"),
+            (good + "SILICON_ACCOUNTS_BACKEND_URL=http://accounts.example\n", 0o600, "https://"),
             (good + "WAVEFORM_APP_ID=remind\n", 0o600, "must be waveform"),
             (good + "WAVEFORM_BRIEFCASE_APP_ID=waveform\n", 0o600, "Briefcase's app id"),
             (good + "WAVEFORM_PROOF_ISSUERS=waveform.tts=interface waveform.stt=dm\n", 0o600, "one word"),
@@ -73,7 +73,7 @@ class NativeEnvRewriteTests(unittest.TestCase):
         for retired in upgrade.RETIRED_KEYS:
             self.assertIsNone(upgrade.env_value(new, retired), retired)
         self.assertEqual(upgrade.env_value(new, "WAVEFORM_BRIEFCASE_APP_ID"), "briefcase")
-        self.assertEqual(upgrade.env_value(new, "ACCOUNTS_URL"), "https://accounts.teamofsilicons.com")
+        self.assertEqual(upgrade.env_value(new, "SILICON_ACCOUNTS_BACKEND_URL"), "https://backend.accounts.teamofsilicons.com")
         self.assertEqual(upgrade.env_value(new, "WAVEFORM_APP_SECRET"), SECRET)
         self.assertEqual(upgrade.env_value(new, "WAVEFORM_JSON_BODY_LIMIT_BYTES"), "327680")
         kept = [line for line in EARLIER.splitlines(keepends=True)
@@ -87,10 +87,10 @@ class NativeEnvRewriteTests(unittest.TestCase):
         self.assertNotIn(b"\n", new.replace(b"\r\n", b""))
 
     def test_a_file_set_value_replaces_an_existing_line_in_place(self):
-        earlier = EARLIER + b"ACCOUNTS_URL=https://old.example\n"
-        new = cutover.cutover_env(earlier, dict(self.ACCOUNTS, ACCOUNTS_URL="https://accounts.example"))
-        self.assertEqual(new.count(b"ACCOUNTS_URL="), 1)
-        self.assertEqual(upgrade.env_value(new, "ACCOUNTS_URL"), "https://accounts.example")
+        earlier = EARLIER + b"SILICON_ACCOUNTS_BACKEND_URL=https://old.example\n"
+        new = cutover.cutover_env(earlier, dict(self.ACCOUNTS, SILICON_ACCOUNTS_BACKEND_URL="https://accounts.example"))
+        self.assertEqual(new.count(b"SILICON_ACCOUNTS_BACKEND_URL="), 1)
+        self.assertEqual(upgrade.env_value(new, "SILICON_ACCOUNTS_BACKEND_URL"), "https://accounts.example")
 
     def test_ambiguous_or_incomplete_environments_are_refused(self):
         with self.assertRaisesRegex(RuntimeError, "twice"):

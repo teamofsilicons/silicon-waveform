@@ -16,7 +16,7 @@ mod sessions;
 mod source_target;
 mod storage;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod voices;
 pub(crate) mod webhooks;
 
@@ -63,7 +63,6 @@ pub struct ControlState {
     pool: PgPool,
     mail: Option<reporting::Mail>,
     app_id: String,
-    accounts_url: String,
     public_url: url::Url,
     authenticator: AccountsAuthenticator,
     storage_proofs: Option<StorageProofs>,
@@ -96,7 +95,6 @@ impl ControlState {
             mail: reporting::Mail::from_env()?,
             pool,
             app_id: settings.accounts.app_id.clone(),
-            accounts_url: settings.accounts.issuer(),
             public_url: settings.public.base_url.clone(),
             authenticator,
             storage_proofs,
@@ -133,6 +131,17 @@ impl ControlState {
 
     fn directory(&self) -> &AccountDirectory {
         self.authenticator.directory()
+    }
+
+    /// The background account check of this minute, when it is this copy's turn.
+    ///
+    /// # Errors
+    /// Database failures.
+    pub(crate) async fn check_accounts(&self) -> Result<SweepReport, ControlError> {
+        if !self.directory().takes_sweep_turn().await? {
+            return Ok(SweepReport::default());
+        }
+        self.sweep_accounts().await
     }
 
     /// One batch of the background account check: refreshes the accounts

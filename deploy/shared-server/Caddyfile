@@ -1,18 +1,8 @@
-api.waveform.teamofsilicons.com {
+# Waveform's backend. Its pages, waveform.teamofsilicons.com, are on Vercel: nothing here serves them.
+backend.waveform.teamofsilicons.com {
     encode zstd gzip
     header X-Content-Type-Options nosniff
     reverse_proxy 127.0.0.1:8131 {
-        header_up X-Forwarded-For {client_ip}
-    }
-}
-waveform.teamofsilicons.com {
-    encode zstd gzip
-    header {
-        Strict-Transport-Security "max-age=31536000"
-        X-Content-Type-Options nosniff
-        -Server
-    }
-    reverse_proxy 127.0.0.1:8132 {
         header_up X-Forwarded-For {client_ip}
     }
 }

@@ -1,6 +1,7 @@
 //! The `waveform` CLI: text to speech and speech to text for Carbons and Silicons, signed in with
 //! Silicon Accounts. State lives in a private `.waveform/dir` under `$SILICON_HOME` (or `~`).
 
+mod addresses;
 mod args;
 mod auth;
 mod commands;
@@ -14,6 +15,7 @@ use std::{ffi::OsString, process::ExitCode};
 use clap::{Parser as _, error::ErrorKind};
 use serde_json::json;
 
+use addresses::{Addresses, Backend};
 use args::{Args, Command, ConfigArgs, ConfigCommand, LoginCommand};
 use auth::Ctx;
 use output::{CliError, EXIT_INVALID, Outcome, Output};
@@ -92,7 +94,20 @@ fn parse_failure(error: &clap::Error, out: Output) -> ExitCode {
 /// Environment variables of earlier versions that no longer do anything.
 fn warn_retired_environment(out: Output) {
     if std::env::var_os("WAVEFORM_TEST").is_some_and(|value| !value.is_empty()) {
-        out.warn("WAVEFORM_TEST is set but ignored: test environments were retired, so this command runs against the Waveform at --url / WAVEFORM_URL. Use a development Waveform for tests (waveform docs testing).");
+        out.warn("WAVEFORM_TEST is set but ignored: test environments were retired, so this command runs against the Waveform at --waveform-backend-url / SILICON_WAVEFORM_BACKEND_URL. Use a development Waveform for tests (waveform docs testing).");
+    }
+    // A script that still names its test server the earlier way would otherwise reach the real one unnoticed.
+    for (earlier, current) in [
+        ("WAVEFORM_URL", Backend::Waveform.variable()),
+        ("ACCOUNTS_URL", Backend::Accounts.variable()),
+    ] {
+        if std::env::var_os(earlier).is_some_and(|value| !value.is_empty())
+            && std::env::var_os(current).is_none()
+        {
+            out.warn(&format!(
+                "{earlier} is set but ignored: use {current} instead."
+            ));
+        }
     }
 }
 
@@ -101,15 +116,16 @@ async fn run(args: Args) -> i32 {
         json: args.json,
         compact: false,
     };
-    // Discovery and guides: offline, no state, always exit 0.
+    let addresses = Addresses::of(&args);
+    // Discovery and guides: offline, no sign-in read, always exit 0.
     match &args.command {
         Command::Accounts => {
-            out.outcome(&commands::accounts(&args.url, &args.accounts_url));
+            out.outcome(&commands::accounts(&addresses));
             return 0;
         }
         Command::Iam => {
             // Transition alias for Silicon runtimes that still run `waveform iam --json`.
-            let json = commands::accounts_json(&args.url, &args.accounts_url);
+            let json = commands::accounts_json(&addresses);
             output::print_stdout(&serde_json::to_string_pretty(&json).unwrap_or_default());
             return 0;
         }
@@ -141,8 +157,8 @@ async fn run(args: Args) -> i32 {
     };
     let ctx = Ctx {
         out,
-        api_url: args.url.clone(),
-        accounts_url: args.accounts_url.clone(),
+        api_url: addresses.waveform,
+        accounts_url: addresses.accounts,
         profile: args.profile.clone(),
         profile_dir,
     };

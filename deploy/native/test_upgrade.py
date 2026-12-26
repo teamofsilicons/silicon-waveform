@@ -142,7 +142,7 @@ class FakeResponse(io.BytesIO):
 
 
 class AccountsIdentityTests(unittest.TestCase):
-    ENV = b"ACCOUNTS_URL=https://accounts.example\nWAVEFORM_APP_SECRET=sa_app_secret\nSECRET=x\n"
+    ENV = b"SILICON_ACCOUNTS_BACKEND_URL=https://accounts.example\nWAVEFORM_APP_SECRET=sa_app_secret\nSECRET=x\n"
 
     def test_an_accounts_era_environment_passes(self):
         upgrade.accounts_identity(self.ENV)
@@ -158,7 +158,7 @@ class AccountsIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "another app"):
             upgrade.accounts_identity(self.ENV + b"WAVEFORM_APP_ID=remind\n")
         with self.assertRaisesRegex(RuntimeError, "WAVEFORM_APP_SECRET"):
-            upgrade.accounts_identity(b"ACCOUNTS_URL=https://accounts.example\n")
+            upgrade.accounts_identity(b"SILICON_ACCOUNTS_BACKEND_URL=https://accounts.example\n")
 
 
 class AccountsPreflightTests(unittest.TestCase):
@@ -182,7 +182,7 @@ class AccountsPreflightTests(unittest.TestCase):
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         try:
-            env = f"ACCOUNTS_URL=http://127.0.0.1:{server.server_port}\nWAVEFORM_APP_SECRET=private\n".encode()
+            env = f"SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:{server.server_port}\nWAVEFORM_APP_SECRET=private\n".encode()
             with self.assertRaisesRegex(RuntimeError, "302"):
                 upgrade.accounts_preflight(env)
             self.assertEqual(paths, ["/v1/oauth/introspect"])
@@ -191,19 +191,19 @@ class AccountsPreflightTests(unittest.TestCase):
             server.server_close()
             worker.join()
 
-    ENV = b"ACCOUNTS_URL=https://accounts.example\nACCOUNTS_API_URL=https://api.accounts.example/\nWAVEFORM_APP_SECRET=sa_app_s3cret\n"
+    ENV = b"SILICON_ACCOUNTS_BACKEND_URL=https://backend.accounts.example/\nWAVEFORM_APP_SECRET=sa_app_s3cret\n"
 
     def test_inactive_answer_proves_the_credentials(self):
         with patch.object(upgrade, "accounts_open", return_value=FakeResponse(200, b'{"active":false}')) as call:
             upgrade.accounts_preflight(self.ENV)
         request = call.call_args.args[0]
-        self.assertEqual(request.full_url, "https://api.accounts.example/v1/oauth/introspect")
+        self.assertEqual(request.full_url, "https://backend.accounts.example/v1/oauth/introspect")
         self.assertEqual(request.get_header("Authorization"),
                          "Basic " + base64.b64encode(b"waveform:sa_app_s3cret").decode())
         self.assertNotIn(b"sa_app_s3cret", request.data)
 
     def test_refused_credentials_unexpected_answers_and_outages_stop_the_deploy(self):
-        refused = urllib.error.HTTPError("https://api.accounts.example", 401, "Unauthorized", {}, io.BytesIO(b"{}"))
+        refused = urllib.error.HTTPError("https://backend.accounts.example", 401, "Unauthorized", {}, io.BytesIO(b"{}"))
         cases = [(refused, "refused Waveform's app credentials \\(401\\)"),
                  (FakeResponse(200, b'{"active":true}'), "unexpectedly"),
                  (urllib.error.URLError("connection refused"), "could not be reached")]

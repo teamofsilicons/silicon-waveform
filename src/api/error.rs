@@ -51,6 +51,7 @@ impl ApiError {
                 StatusCode::FORBIDDEN
             }
             WaveformError::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            WaveformError::Overloaded => StatusCode::TOO_MANY_REQUESTS,
             WaveformError::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             WaveformError::SourceNotFound => StatusCode::NOT_FOUND,
             WaveformError::IdempotencyKeyReused | WaveformError::RequestInProgress { .. } => {
@@ -232,6 +233,19 @@ impl ApiError {
         )
     }
 
+    /// Constructs the answer for a speech request this copy cannot finish before it stops. Its
+    /// lease is released, so the same `Idempotency-Key` works on another copy at once.
+    #[must_use]
+    pub const fn stopping(request_id: RequestId) -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "service_restarting",
+            "Waveform is restarting and could not finish this request. Send it again with the same Idempotency-Key.",
+            request_id,
+        )
+        .with_retry_after(Duration::from_secs(1))
+    }
+
     /// Constructs a readiness response for an unavailable dependency contract.
     #[must_use]
     pub const fn not_ready(request_id: RequestId) -> Self {
@@ -369,6 +383,7 @@ fn message_for_code(code: &str) -> &'static str {
         "idempotency_key_reused" => "The idempotency key is bound to a different request.",
         "request_in_progress" => "An equivalent request is already in progress.",
         "providers_exhausted" => "No configured speech provider returned a usable result.",
+        "too_many_requests" => "Waveform is at its concurrent request limit.",
         "dependency_contract_unavailable" => "A required dependency contract is unavailable.",
         "dependency_unavailable" => "A required dependency is temporarily unavailable.",
         "dependency_timeout" => "A required dependency exceeded its deadline.",
@@ -438,6 +453,12 @@ mod tests {
             assert_eq!(json["error"]["message"], failure.message());
             assert_eq!(json["error"]["hint"], failure.hint());
         }
+        let response = ApiError::from_waveform(WaveformError::Overloaded, id).into_response();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(response.headers().contains_key(RETRY_AFTER));
+        let json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+        assert_eq!(json["error"]["code"], "too_many_requests");
         let response = ApiError::from_waveform(
             WaveformError::DependencyUnavailable {
                 dependency: Dependency::Accounts,

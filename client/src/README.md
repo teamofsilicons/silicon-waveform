@@ -10,7 +10,8 @@ on it, and other Rust programs can use it. This page explains the code. The guid
 
 | File | What it does |
 | --- | --- |
-| `lib.rs` | What the crate offers, and the default addresses |
+| `lib.rs` | What the crate offers |
+| `endpoints.rs` | The default addresses |
 | `signin.rs` | Sign-in for Carbons (a code to approve) and Silicons (a short-lived token), refresh and sign-out |
 | `client.rs` | One method per Waveform address |
 | `types.rs`, `tts_options.rs` | The requests, the answers and the controls of each provider |
@@ -31,8 +32,9 @@ The tests start small stand-ins for Waveform and Silicon Accounts on this machin
 
 ## Settings and addresses
 
-The crate reads no environment variables. The caller passes the addresses; `DEFAULT_API_URL` and `DEFAULT_ACCOUNTS_URL`
-in `lib.rs` are the public ones. Only `https` is accepted, except for this machine.
+The crate reads no environment variables. The caller passes the addresses; `DEFAULT_API_URL` and
+`DEFAULT_ACCOUNTS_BACKEND_URL` in `endpoints.rs` are the public ones. `DEFAULT_ACCOUNTS_URL` is the page people see and the
+issuer of tokens, not an address to call. Only `https` is accepted, except for this machine.
 
 ## Where data is kept
 

@@ -96,7 +96,7 @@ impl Error {
         match self {
             Self::Api(error) => error.hint.as_deref(),
             Self::Transport(_) => Some(
-                "Check the network and the Waveform URL (--url or WAVEFORM_URL), then retry. A speech request may or may not have run: retry it with the same idempotency key.",
+                "Check the network and the Waveform address (--waveform-backend-url or SILICON_WAVEFORM_BACKEND_URL), then retry. A speech request may or may not have run: retry it with the same idempotency key.",
             ),
             Self::Decode(_) => Some(
                 "Check that the URL points at a Waveform API (it answers GET /api/v1/accounts), then retry.",

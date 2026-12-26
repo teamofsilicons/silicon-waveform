@@ -21,7 +21,10 @@ use sqlx::{PgPool, Row as _};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use super::accounts::{AccountsGateway, Lookup, LookupPurpose};
+use super::{
+    accounts::{AccountsGateway, Lookup, LookupPurpose},
+    shared_limits::{Limit, SharedLimits},
+};
 use crate::{
     application::ports::AccountsError,
     domain::identity::{AccountUuid, ActorKind, public_id_kind},
@@ -45,7 +48,8 @@ const FIRST_LOOKUP_BACKOFF: Duration = Duration::from_secs(60);
 const LOOKUP_SKEW: time::Duration = time::Duration::seconds(5);
 /// An account whose name and photo are unknown asks Accounts' userinfo at most this often.
 const PROFILE_RECHECK: Duration = Duration::from_secs(600);
-/// One caller may make Waveform look up at most this many accounts it named, per minute.
+/// One caller may make Waveform look up at most this many accounts it named, per minute, over all
+/// copies together.
 const SELECTOR_LOOKUPS_PER_CALLER: u32 = 30;
 /// An id or uuid Silicon Accounts said no account has is answered from memory this long.
 const MISSING_TTL: Duration = Duration::from_secs(60);
@@ -168,9 +172,18 @@ impl AccountRecord {
 pub struct AccountDirectory {
     pool: PgPool,
     gateway: Arc<AccountsGateway>,
+    limits: SharedLimits,
+    // The rest is kept by each copy for itself, on purpose. They only make Waveform ask Silicon
+    // Accounts less often; what a caller may see never depends on them, and losing them costs one
+    // more question.
+    /// Accounts whose first lookup just failed: each copy finds out for itself, which costs one
+    /// caller at most [`FIRST_LOOKUP_WAIT`] per copy and minute.
     first_lookup_failures: Arc<Mutex<HashMap<String, Instant>>>,
+    /// Accounts without a name or photo: each copy asks userinfo once per [`PROFILE_RECHECK`],
+    /// with the account's own token, so it uses none of the lookup budget.
     profile_checks: Arc<Mutex<HashMap<String, Instant>>>,
-    selector_lookups: Arc<Mutex<HashMap<String, (Instant, u32)>>>,
+    /// Ids no account has: a new account can stay unknown to one copy for [`MISSING_TTL`], as it
+    /// could with a single copy.
     missing: Arc<Mutex<HashMap<String, Instant>>>,
 }
 
@@ -183,11 +196,11 @@ impl AccountDirectory {
     #[must_use]
     pub fn new(pool: PgPool, gateway: Arc<AccountsGateway>) -> Self {
         Self {
+            limits: SharedLimits::Postgres(pool.clone()),
             pool,
             gateway,
             first_lookup_failures: Arc::new(Mutex::new(HashMap::new())),
             profile_checks: Arc::new(Mutex::new(HashMap::new())),
-            selector_lookups: Arc::new(Mutex::new(HashMap::new())),
             missing: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -253,7 +266,7 @@ impl AccountDirectory {
         .bind(uuid.as_str())
         .fetch_optional(&self.pool)
         .await?
-        .map(|row| record(&row))
+        .map(|row| self.record(&row))
         .transpose()
     }
 
@@ -282,7 +295,7 @@ impl AccountDirectory {
         .bind(key)
         .fetch_optional(&self.pool)
         .await?
-        .map(|row| record(&row))
+        .map(|row| self.record(&row))
         .transpose()
     }
 
@@ -383,7 +396,7 @@ impl AccountDirectory {
     fn refresh_in_background(&self, uuid: &AccountUuid) {
         let directory = self.clone();
         let uuid = uuid.clone();
-        tokio::spawn(async move {
+        crate::background::spawn(async move {
             if directory.refresh_from_accounts(&uuid).await.is_err() {
                 tracing::debug!("custodian refresh will be retried on a later sighting");
             }
@@ -469,7 +482,7 @@ impl AccountDirectory {
             }
             Lookup::NotFound => {
                 tracing::warn!(
-                    "Silicon Accounts does not know an account Waveform has cached; check that ACCOUNTS_API_URL is the deployment that issues Waveform's tokens"
+                    "Silicon Accounts does not know an account Waveform has cached; check that SILICON_ACCOUNTS_BACKEND_URL is the deployment that issues Waveform's tokens"
                 );
                 self.note_unknown(uuid)
                     .await
@@ -595,7 +608,18 @@ impl AccountDirectory {
         if self.recently_missing(&key) {
             return Ok(Selection::NotFound);
         }
-        if !self.may_look_up_for(carbon) {
+        let own = format!("account-lookups:{carbon}");
+        let limit = Limit {
+            name: &own,
+            most: SELECTOR_LOOKUPS_PER_CALLER,
+            window: MINUTE,
+        };
+        if !self
+            .limits
+            .spend(&[limit])
+            .await
+            .map_err(|_| AccountsError::Unavailable)?
+        {
             return Ok(Selection::Throttled);
         }
         let started = OffsetDateTime::now_utc();
@@ -641,29 +665,6 @@ impl AccountDirectory {
         })
     }
 
-    fn may_look_up_for(&self, caller: &AccountUuid) -> bool {
-        let Ok(mut counts) = self.selector_lookups.lock() else {
-            return false;
-        };
-        if counts.len() >= MEMORY_LIMIT {
-            counts.retain(|_, (started, _)| started.elapsed() < MINUTE);
-            if counts.len() >= MEMORY_LIMIT {
-                counts.clear();
-            }
-        }
-        let entry = counts
-            .entry(caller.as_str().to_owned())
-            .or_insert_with(|| (Instant::now(), 0));
-        if entry.0.elapsed() >= MINUTE {
-            *entry = (Instant::now(), 0);
-        }
-        if entry.1 >= SELECTOR_LOOKUPS_PER_CALLER {
-            return false;
-        }
-        entry.1 += 1;
-        true
-    }
-
     fn recently_missing(&self, key: &str) -> bool {
         self.missing.lock().is_ok_and(|missing| {
             missing
@@ -697,7 +698,7 @@ impl AccountDirectory {
             .fetch_all(&self.pool)
             .await?
             .iter()
-            .map(record)
+            .map(|row| self.record(row))
             .collect::<Result<Vec<_>, _>>()?;
         let (mut items, stale): (Vec<_>, Vec<_>) = cached
             .into_iter()
@@ -758,24 +759,30 @@ impl AccountDirectory {
     }
 }
 
-fn record(row: &sqlx::postgres::PgRow) -> Result<AccountRecord, sqlx::Error> {
-    let decode =
-        |error: crate::domain::identity::IdentityError| sqlx::Error::Decode(Box::new(error));
-    let uuid: String = row.try_get("account_uuid")?;
-    let kind: String = row.try_get("kind")?;
-    let custodian_uuid: Option<String> = row.try_get("custodian_uuid")?;
-    let custodian_id: Option<String> = row.try_get("custodian_id")?;
-    Ok(AccountRecord {
-        uuid: AccountUuid::from_str(&uuid).map_err(decode)?,
-        storage_key: row.try_get("storage_actor_id")?,
-        kind: ActorKind::from_str(&kind).map_err(decode)?,
-        current_id: row.try_get("current_id")?,
-        display_name: row.try_get("display_name")?,
-        pfp_url: row.try_get("pfp_url")?,
-        custodian: custodian_uuid.map(|uuid| (uuid, custodian_id.unwrap_or_default())),
-        custodian_checked_at: row.try_get("custodian_checked_at")?,
-        revoked_before: row.try_get("revoked_before")?,
-        revoked_reason: row.try_get("revoked_reason")?,
-        deleted_at: row.try_get("deleted_at")?,
-    })
+impl AccountDirectory {
+    /// One account as read. A saved photo link from before photos moved is shown with today's
+    /// address; the row keeps what Silicon Accounts gave, and nothing writes this record back.
+    fn record(&self, row: &sqlx::postgres::PgRow) -> Result<AccountRecord, sqlx::Error> {
+        let decode =
+            |error: crate::domain::identity::IdentityError| sqlx::Error::Decode(Box::new(error));
+        let uuid: String = row.try_get("account_uuid")?;
+        let kind: String = row.try_get("kind")?;
+        let custodian_uuid: Option<String> = row.try_get("custodian_uuid")?;
+        let custodian_id: Option<String> = row.try_get("custodian_id")?;
+        Ok(AccountRecord {
+            uuid: AccountUuid::from_str(&uuid).map_err(decode)?,
+            storage_key: row.try_get("storage_actor_id")?,
+            kind: ActorKind::from_str(&kind).map_err(decode)?,
+            current_id: row.try_get("current_id")?,
+            display_name: row.try_get("display_name")?,
+            pfp_url: row
+                .try_get::<Option<String>, _>("pfp_url")?
+                .map(|saved| self.gateway.photo_address(saved)),
+            custodian: custodian_uuid.map(|uuid| (uuid, custodian_id.unwrap_or_default())),
+            custodian_checked_at: row.try_get("custodian_checked_at")?,
+            revoked_before: row.try_get("revoked_before")?,
+            revoked_reason: row.try_get("revoked_reason")?,
+            deleted_at: row.try_get("deleted_at")?,
+        })
+    }
 }

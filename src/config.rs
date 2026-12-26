@@ -14,6 +14,8 @@ use secrecy::{ExposeSecret, SecretString};
 use thiserror::Error;
 use url::Url;
 
+use crate::endpoints;
+
 const MAX_TEXT_CHARS: usize = 4_096;
 const MAX_MEDIA_BYTES: usize = 25 * 1_024 * 1_024;
 const MAX_SECRET_CHARS: usize = 16_384;
@@ -75,8 +77,14 @@ pub struct ServerSettings {
     pub stt_deadline: Duration,
     /// Maximum requests admitted concurrently by one process.
     pub max_in_flight: NonZeroUsize,
-    /// Time allowed for in-flight work to drain during shutdown.
+    /// Time from the stop signal to the end of the process, everything included.
     pub shutdown_timeout: Duration,
+    /// How long after the stop signal new requests are still taken, while `/readyz` already says
+    /// 503 and the load balancer moves on to other copies.
+    pub shutdown_delay: Duration,
+    /// Whether this copy does timed work: mailing reports, the account check, deleting expired
+    /// rows, closing old API versions.
+    pub timed_work: bool,
 }
 
 /// PostgreSQL pool and statement settings.
@@ -97,9 +105,8 @@ pub struct DatabaseSettings {
 /// Silicon Accounts integration settings.
 #[derive(Clone, Debug)]
 pub struct AccountsSettings {
-    /// Public origin of Silicon Accounts; access tokens carry it as `iss`.
-    pub public_url: Url,
-    /// Server-to-server origin (defaults to the public origin).
+    /// Silicon Accounts' backend, which Waveform calls. It says itself who issues its tokens;
+    /// that is never guessed from this address.
     pub api_url: Url,
     /// Waveform's app id: the `aud` of accepted access tokens.
     pub app_id: String,
@@ -113,15 +120,6 @@ pub struct AccountsSettings {
     pub timeout: Duration,
     /// Apps allowed to call Waveform with proofs, per scope.
     pub proof_issuers: ProofIssuers,
-}
-
-impl AccountsSettings {
-    /// The exact `iss` value Silicon Accounts puts in access tokens: the public
-    /// origin without a trailing slash.
-    #[must_use]
-    pub fn issuer(&self) -> String {
-        self.public_url.as_str().trim_end_matches('/').to_owned()
-    }
 }
 
 /// Proof scopes Waveform honours.
@@ -190,6 +188,8 @@ pub struct PublicSettings {
     pub base_url: Url,
     /// Development and CI only: replace every paid provider with the prerecorded fixtures.
     pub speech_fixtures: bool,
+    /// Tests only: how long a prerecorded answer takes.
+    pub speech_fixtures_delay: Duration,
 }
 
 /// Silicon Briefcase access and download settings.
@@ -317,6 +317,8 @@ pub struct AudioSettings {
     pub max_output_bytes: usize,
     /// Constant MP3 output bitrate in kilobits per second.
     pub bitrate_kbps: u16,
+    /// `FFmpeg` processes of one copy at the same time.
+    pub max_processes: usize,
 }
 
 /// PostgreSQL-backed idempotency lifecycle settings.
@@ -343,6 +345,8 @@ pub struct LimitSettings {
     pub max_text_chars: usize,
     /// Maximum source-media size accepted by speech-to-text.
     pub max_media_bytes: usize,
+    /// Source media one copy holds in memory at the same time; more requests wait.
+    pub max_loaded_media_bytes: usize,
 }
 
 /// Process tracing settings.
@@ -352,6 +356,42 @@ pub struct LogSettings {
     pub filter: String,
     /// Whether events are emitted as newline-delimited JSON.
     pub json: bool,
+}
+
+impl DatabaseSettings {
+    /// Only the database's settings, for `waveform-api migrate`: it needs no other secret.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SettingsError`] for missing, malformed, or unsafe values.
+    pub fn from_env() -> Result<Self, SettingsError> {
+        let source = &ProcessEnvironment;
+        let environment = parse_or(source, "WAVEFORM_ENVIRONMENT", "development")?;
+        load_database(source, environment, &Defaults::SINGLE)
+    }
+}
+
+/// Defaults that differ between one copy among several and the single server of today.
+struct Defaults {
+    max_connections: u32,
+    shutdown_timeout: u64,
+    shutdown_delay: u64,
+}
+
+impl Defaults {
+    /// `waveform-api serve`. The time to stop covers the longest transcription but its last
+    /// seconds, and stays below the 600 seconds after which a pod is killed.
+    const POD: Self = Self {
+        max_connections: 5,
+        shutdown_timeout: 580,
+        shutdown_delay: 5,
+    };
+    /// The command without arguments, as the current server starts it.
+    const SINGLE: Self = Self {
+        max_connections: 16,
+        shutdown_timeout: 30,
+        shutdown_delay: 0,
+    };
 }
 
 /// Configuration loading or validation failure.
@@ -384,12 +424,28 @@ impl Settings {
         Self::from_source(&ProcessEnvironment)
     }
 
+    /// Like [`Self::from_env`], with the defaults of one copy among several (`waveform-api serve`).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::from_env`].
+    pub fn from_env_for_pod() -> Result<Self, SettingsError> {
+        Self::from_source_with(&ProcessEnvironment, &Defaults::POD)
+    }
+
     fn from_source(source: &impl EnvironmentSource) -> Result<Self, SettingsError> {
+        Self::from_source_with(source, &Defaults::SINGLE)
+    }
+
+    fn from_source_with(
+        source: &impl EnvironmentSource,
+        defaults: &Defaults,
+    ) -> Result<Self, SettingsError> {
         let environment = parse_or(source, "WAVEFORM_ENVIRONMENT", "development")?;
         reject_renamed_variables(source)?;
         let limits = load_limits(source)?;
-        let server = load_server(source, &limits)?;
-        let database = load_database(source, environment)?;
+        let server = load_server(source, &limits, defaults)?;
+        let database = load_database(source, environment, defaults)?;
         let accounts = load_accounts(source, environment)?;
         let control = ControlSettings {
             encryption_key: optional_secret(source, "WAVEFORM_ENCRYPTION_KEY", 64, 64)?,
@@ -484,19 +540,15 @@ fn load_accounts(
     source: &impl EnvironmentSource,
     environment: RuntimeEnvironment,
 ) -> Result<AccountsSettings, SettingsError> {
-    let public_url = accounts_origin(
-        "ACCOUNTS_URL",
+    let api_url = accounts_origin(
+        "SILICON_ACCOUNTS_BACKEND_URL",
         &value_or(
             source,
-            "ACCOUNTS_URL",
-            "https://accounts.teamofsilicons.com",
+            "SILICON_ACCOUNTS_BACKEND_URL",
+            endpoints::ACCOUNTS_BACKEND,
         )?,
         environment,
     )?;
-    let api_url = match optional(source, "ACCOUNTS_API_URL")? {
-        Some(value) => accounts_origin("ACCOUNTS_API_URL", &value, environment)?,
-        None => public_url.clone(),
-    };
     let app_id = bounded_string(
         "WAVEFORM_APP_ID",
         value_or(source, "WAVEFORM_APP_ID", "waveform")?,
@@ -518,7 +570,6 @@ fn load_accounts(
     let proof_issuers = ProofIssuers::parse(&value_or(source, "WAVEFORM_PROOF_ISSUERS", "")?)
         .map_err(|reason| invalid("WAVEFORM_PROOF_ISSUERS", reason))?;
     Ok(AccountsSettings {
-        public_url,
         api_url,
         app_id,
         app_secret: secret_required(source, "WAVEFORM_APP_SECRET", 1, MAX_SECRET_CHARS)?,
@@ -558,7 +609,10 @@ fn accounts_origin(
     if !matches!(url.path(), "" | "/") {
         return Err(invalid(
             name,
-            "must be an origin such as https://accounts.teamofsilicons.com, without a path",
+            format!(
+                "must be an origin such as {}, without a path",
+                endpoints::ACCOUNTS_BACKEND
+            ),
         ));
     }
     if url.scheme() == "http"
@@ -579,11 +633,16 @@ fn load_public(
     server: &ServerSettings,
 ) -> Result<PublicSettings, SettingsError> {
     let default = if environment == RuntimeEnvironment::Production {
-        "https://api.waveform.teamofsilicons.com".to_owned()
+        endpoints::WAVEFORM_BACKEND.to_owned()
     } else {
         format!("http://127.0.0.1:{}", server.bind_addr.port())
     };
-    let base_url = http_url_or(source, "WAVEFORM_PUBLIC_URL", &default)?;
+    let base_url = address_or(
+        source,
+        environment,
+        "SILICON_WAVEFORM_BACKEND_URL",
+        &default,
+    )?;
     let speech_fixtures = parse_or(source, "WAVEFORM_SPEECH_FIXTURES", "false")?;
     if environment == RuntimeEnvironment::Production && speech_fixtures {
         return Err(invalid(
@@ -591,9 +650,18 @@ fn load_public(
             "must not be enabled in production: it replaces every paid speech provider with prerecorded fixtures",
         ));
     }
+    let speech_fixtures_delay =
+        duration_seconds(source, "WAVEFORM_SPEECH_FIXTURES_DELAY_SECONDS", 0, 0, 600)?;
+    if !speech_fixtures && !speech_fixtures_delay.is_zero() {
+        return Err(invalid(
+            "WAVEFORM_SPEECH_FIXTURES_DELAY_SECONDS",
+            "is for tests with WAVEFORM_SPEECH_FIXTURES only",
+        ));
+    }
     Ok(PublicSettings {
         base_url,
         speech_fixtures,
+        speech_fixtures_delay,
     })
 }
 
@@ -603,11 +671,12 @@ fn load_briefcase(
     waveform_app_id: &str,
     limits: &LimitSettings,
 ) -> Result<BriefcaseSettings, SettingsError> {
-    let base_url = http_url_or(
+    let base_url = address_or(
         source,
-        "WAVEFORM_BRIEFCASE_BASE_URL",
+        environment,
+        "SILICON_BRIEFCASE_BACKEND_URL",
         if environment == RuntimeEnvironment::Production {
-            "https://api.briefcase.teamofsilicons.com"
+            endpoints::BRIEFCASE_BACKEND
         } else {
             "http://127.0.0.1:8082"
         },
@@ -650,11 +719,12 @@ fn load_briefcase(
         ));
     }
     let settings = BriefcaseSettings {
-        permanent_origin: origin_url_or(
+        permanent_origin: origin_or(
             source,
-            "WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN",
+            environment,
+            "SILICON_BRIEFCASE_URL",
             if environment == RuntimeEnvironment::Production {
-                "https://briefcase.teamofsilicons.com"
+                endpoints::BRIEFCASE_PAGES
             } else {
                 "https://127.0.0.1:8082"
             },
@@ -703,12 +773,20 @@ fn load_limits(source: &impl EnvironmentSource) -> Result<LimitSettings, Setting
             1_024,
             MAX_MEDIA_BYTES,
         )?,
+        max_loaded_media_bytes: usize_in_range(
+            source,
+            "WAVEFORM_MAX_LOADED_MEDIA_BYTES",
+            crate::application::service::DEFAULT_MEDIA_MEMORY_BYTES,
+            MAX_MEDIA_BYTES,
+            1 << 40,
+        )?,
     })
 }
 
 fn load_server(
     source: &impl EnvironmentSource,
     limits: &LimitSettings,
+    defaults: &Defaults,
 ) -> Result<ServerSettings, SettingsError> {
     let settings = ServerSettings {
         bind_addr: parse_or(source, "WAVEFORM_BIND_ADDR", "127.0.0.1:8080")?,
@@ -722,14 +800,28 @@ fn load_server(
         tts_deadline: duration_seconds(source, "WAVEFORM_TTS_DEADLINE_SECONDS", 300, 1, 900)?,
         stt_deadline: duration_seconds(source, "WAVEFORM_STT_DEADLINE_SECONDS", 600, 1, 900)?,
         max_in_flight: nonzero_usize(source, "WAVEFORM_MAX_IN_FLIGHT", 256, 10_000)?,
+        timed_work: parse_or(source, "WAVEFORM_TIMED_WORK", "true")?,
         shutdown_timeout: duration_seconds(
             source,
             "WAVEFORM_SHUTDOWN_TIMEOUT_SECONDS",
-            30,
+            defaults.shutdown_timeout,
             1,
-            300,
+            900,
+        )?,
+        shutdown_delay: duration_seconds(
+            source,
+            "WAVEFORM_SHUTDOWN_DELAY_SECONDS",
+            defaults.shutdown_delay,
+            0,
+            60,
         )?,
     };
+    if settings.shutdown_delay >= settings.shutdown_timeout {
+        return Err(invalid(
+            "WAVEFORM_SHUTDOWN_DELAY_SECONDS",
+            "must be shorter than WAVEFORM_SHUTDOWN_TIMEOUT_SECONDS",
+        ));
+    }
     if settings.bind_addr.port() == 0 {
         return Err(invalid(
             "WAVEFORM_BIND_ADDR",
@@ -753,8 +845,14 @@ fn load_server(
 fn load_database(
     source: &impl EnvironmentSource,
     environment: RuntimeEnvironment,
+    defaults: &Defaults,
 ) -> Result<DatabaseSettings, SettingsError> {
-    let max_connections = nonzero_u32(source, "WAVEFORM_DATABASE_MAX_CONNECTIONS", 16, 256)?;
+    let max_connections = nonzero_u32(
+        source,
+        "WAVEFORM_DATABASE_MAX_CONNECTIONS",
+        defaults.max_connections,
+        256,
+    )?;
     let settings = DatabaseSettings {
         url: secret_required(source, "WAVEFORM_DATABASE_URL", 1, MAX_SECRET_CHARS)?,
         max_connections,
@@ -921,6 +1019,13 @@ fn load_audio(source: &impl EnvironmentSource) -> Result<AudioSettings, Settings
             MAX_MEDIA_BYTES,
         )?,
         bitrate_kbps: u16_in_range(source, "WAVEFORM_AUDIO_BITRATE_KBPS", 128, 32, 320)?,
+        max_processes: usize_in_range(
+            source,
+            "WAVEFORM_AUDIO_MAX_PROCESSES",
+            crate::infrastructure::audio::DEFAULT_MAX_PROCESSES,
+            1,
+            1_024,
+        )?,
     };
     if settings.ffmpeg_path.as_os_str().is_empty() {
         return Err(invalid("WAVEFORM_FFMPEG_PATH", "must not be empty"));
@@ -1083,14 +1188,6 @@ fn validate_environment_safety(settings: &Settings) -> Result<(), SettingsError>
     }
 
     for (name, url) in [
-        ("ACCOUNTS_URL", &settings.accounts.public_url),
-        ("ACCOUNTS_API_URL", &settings.accounts.api_url),
-        ("WAVEFORM_PUBLIC_URL", &settings.public.base_url),
-        ("WAVEFORM_BRIEFCASE_BASE_URL", &settings.briefcase.base_url),
-        (
-            "WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN",
-            &settings.briefcase.permanent_origin,
-        ),
         (
             "WAVEFORM_GEMINI_BASE_URL",
             &settings.providers.gemini.base_url,
@@ -1182,12 +1279,27 @@ fn http_url_or(
     Ok(url)
 }
 
-fn origin_url_or(
+/// The address of an app, https only in production.
+fn address_or(
     source: &impl EnvironmentSource,
+    environment: RuntimeEnvironment,
     name: &'static str,
     default: &str,
 ) -> Result<Url, SettingsError> {
     let url = http_url_or(source, name, default)?;
+    if environment == RuntimeEnvironment::Production && url.scheme() != "https" {
+        return Err(invalid(name, "must use https in production"));
+    }
+    Ok(url)
+}
+
+fn origin_or(
+    source: &impl EnvironmentSource,
+    environment: RuntimeEnvironment,
+    name: &'static str,
+    default: &str,
+) -> Result<Url, SettingsError> {
+    let url = address_or(source, environment, name, default)?;
     if !matches!(url.path(), "" | "/") {
         return Err(invalid(name, "must be an origin without a non-root path"));
     }
@@ -1432,6 +1544,8 @@ impl EnvironmentSource for ProcessEnvironment {
 mod tests {
     use std::{collections::BTreeMap, time::Duration};
 
+    use secrecy::ExposeSecret as _;
+
     use super::{EnvironmentSource, RuntimeEnvironment, Settings, SettingsError};
 
     #[derive(Default)]
@@ -1473,10 +1587,9 @@ mod tests {
         assert_eq!(settings.environment, RuntimeEnvironment::Development);
         assert_eq!(settings.accounts.app_id, "waveform");
         assert_eq!(
-            settings.accounts.issuer(),
-            "https://accounts.teamofsilicons.com"
+            settings.accounts.api_url.as_str(),
+            "https://backend.accounts.teamofsilicons.com/"
         );
-        assert_eq!(settings.accounts.api_url, settings.accounts.public_url);
         assert!(settings.accounts.proof_issuers.is_empty());
         assert!(settings.accounts.webhook_secret.is_none());
         assert_eq!(settings.briefcase.app_id, "briefcase");
@@ -1500,8 +1613,7 @@ mod tests {
     #[test]
     fn local_stack_accounts_urls_and_proof_issuers_are_parsed() -> Result<(), SettingsError> {
         let mut environment = TestEnvironment::valid();
-        environment.set("ACCOUNTS_URL", "http://localhost:9590");
-        environment.set("ACCOUNTS_API_URL", "http://127.0.0.1:9589/");
+        environment.set("SILICON_ACCOUNTS_BACKEND_URL", "http://127.0.0.1:9589/");
         environment.set(
             "WAVEFORM_PROOF_ISSUERS",
             " waveform.tts=interface ; waveform.stt=interface, dm ",
@@ -1512,7 +1624,6 @@ mod tests {
         );
         let settings = Settings::from_source(&environment)?;
 
-        assert_eq!(settings.accounts.issuer(), "http://localhost:9590");
         assert_eq!(settings.accounts.api_url.as_str(), "http://127.0.0.1:9589/");
         assert!(
             settings
@@ -1526,19 +1637,55 @@ mod tests {
     }
 
     #[test]
+    fn every_address_has_its_own_setting() -> Result<(), SettingsError> {
+        let mut environment = TestEnvironment::valid();
+        environment.set("SILICON_WAVEFORM_BACKEND_URL", "https://backend.example");
+        environment.set("SILICON_ACCOUNTS_BACKEND_URL", "https://accounts.example");
+        environment.set("SILICON_BRIEFCASE_BACKEND_URL", "https://files.example");
+        environment.set("SILICON_BRIEFCASE_URL", "https://links.example");
+        let settings = Settings::from_source(&environment)?;
+        assert_eq!(
+            settings.public.base_url.as_str(),
+            "https://backend.example/"
+        );
+        assert_eq!(
+            settings.accounts.api_url.as_str(),
+            "https://accounts.example/"
+        );
+        assert_eq!(
+            settings.briefcase.base_url.as_str(),
+            "https://files.example/"
+        );
+        assert_eq!(
+            settings.briefcase.permanent_origin.as_str(),
+            "https://links.example/"
+        );
+        environment.set("SILICON_BRIEFCASE_URL", "https://links.example/files");
+        assert!(matches!(
+            Settings::from_source(&environment),
+            Err(SettingsError::Invalid { name, .. }) if name == "SILICON_BRIEFCASE_URL"
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn accounts_settings_refuse_unsafe_or_ambiguous_values() {
         for (name, value, expected) in [
             (
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "http://accounts.example.test",
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
             ),
             (
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
                 "https://accounts.example.test/v1",
-                "ACCOUNTS_URL",
+                "SILICON_ACCOUNTS_BACKEND_URL",
             ),
-            ("ACCOUNTS_API_URL", "ftp://127.0.0.1", "ACCOUNTS_API_URL"),
+            (
+                "SILICON_ACCOUNTS_BACKEND_URL",
+                "ftp://127.0.0.1",
+                "SILICON_ACCOUNTS_BACKEND_URL",
+            ),
             (
                 "WAVEFORM_PROOF_ISSUERS",
                 "waveform.admin=interface",
@@ -1637,15 +1784,46 @@ mod tests {
         );
         let mut environment = production();
         environment.set("WAVEFORM_ACCOUNTS_WEBHOOK_SECRET", "whsec_production");
+        assert!(Settings::from_source(&environment)?.server.timed_work);
+        // As in a pod: Amazon's certificates from a file. And as in a practice copy: no timed work.
+        let address = "postgres://waveform:password@db.internal/waveform?sslmode=verify-full&sslrootcert=/certificates/rds.pem";
+        environment.set("WAVEFORM_DATABASE_URL", address);
+        environment.set("WAVEFORM_TIMED_WORK", "false");
         let settings = Settings::from_source(&environment)?;
+        assert!(!settings.server.timed_work);
+        let options = settings
+            .database
+            .url
+            .expose_secret()
+            .parse::<sqlx::postgres::PgConnectOptions>()
+            .unwrap_or_else(|error| panic!("sqlx reads the address: {error}"));
+        assert!(format!("{options:?}").contains("/certificates/rds.pem"));
         assert_eq!(
             settings.public.base_url.as_str(),
-            "https://api.waveform.teamofsilicons.com/"
+            "https://backend.waveform.teamofsilicons.com/"
         );
         assert_eq!(
             settings.briefcase.base_url.as_str(),
-            "https://api.briefcase.teamofsilicons.com/"
+            "https://backend.briefcase.teamofsilicons.com/"
         );
+        assert_eq!(
+            settings.briefcase.permanent_origin.as_str(),
+            "https://briefcase.teamofsilicons.com/"
+        );
+        for (name, value) in [
+            ("SILICON_WAVEFORM_BACKEND_URL", "http://waveform.example"),
+            ("SILICON_BRIEFCASE_BACKEND_URL", "http://briefcase.example"),
+            ("SILICON_BRIEFCASE_URL", "http://briefcase.example"),
+            ("SILICON_ACCOUNTS_BACKEND_URL", "http://localhost:9589"),
+        ] {
+            let mut environment = production();
+            environment.set("WAVEFORM_ACCOUNTS_WEBHOOK_SECRET", "whsec_production");
+            environment.set(name, value);
+            assert!(
+                matches!(Settings::from_source(&environment), Err(SettingsError::Invalid { name: named, .. }) if named == name),
+                "{name}={value}"
+            );
+        }
         environment.set("WAVEFORM_SPEECH_FIXTURES", "true");
         assert!(matches!(
             Settings::from_source(&environment),
@@ -1656,11 +1834,11 @@ mod tests {
         ));
         let mut environment = production();
         environment.set("WAVEFORM_ACCOUNTS_WEBHOOK_SECRET", "whsec_production");
-        environment.set("ACCOUNTS_URL", "http://localhost:9590");
+        environment.set("SILICON_ACCOUNTS_BACKEND_URL", "http://localhost:9590");
         assert!(matches!(
             Settings::from_source(&environment),
             Err(SettingsError::Invalid {
-                name: "ACCOUNTS_URL",
+                name: "SILICON_ACCOUNTS_BACKEND_URL",
                 ..
             })
         ));
@@ -1797,14 +1975,14 @@ mod tests {
     fn origin_rejects_paths_that_break_exact_origin_checks() {
         let mut environment = TestEnvironment::valid();
         environment.set(
-            "WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN",
+            "SILICON_BRIEFCASE_URL",
             "https://briefcase.example.test/files",
         );
 
         assert!(matches!(
             Settings::from_source(&environment),
             Err(SettingsError::Invalid {
-                name: "WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN",
+                name: "SILICON_BRIEFCASE_URL",
                 ..
             })
         ));

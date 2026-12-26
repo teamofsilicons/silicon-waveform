@@ -1,7 +1,7 @@
 # Native API deployment
 
 The API runs directly as `/opt/waveform/current/bin/waveform-api` under `waveform-api.service`, using the dedicated
-`waveform` account. PostgreSQL, the website and the shared Caddy run as containers beside it; the API unit follows
+`waveform` account. PostgreSQL and the shared Caddy run as containers beside it; the API unit follows
 the PostgreSQL service lifecycle and binds only the private Docker bridge gateway, where Caddy reaches it. There is no
 other public listener.
 
@@ -9,7 +9,6 @@ other public listener.
 | --- | --- |
 | `accounts_cutover.py` | Once: move the running API to Silicon Accounts (the 0.6.0 release). |
 | `upgrade.py` | Every later release of the API. |
-| `install-frontend.py` | Every release of the website container. |
 | `install.py` | Once per host: move a container-run API (a host rebuilt with `deploy/aws`) to this native service. |
 
 Run them as root on the host, through SSM (`deploy/aws/ssm.py`). Never put a secret on a command line: SSM records
@@ -56,8 +55,8 @@ WAVEFORM_ACCOUNTS_WEBHOOK_SECRET=whsec_…
 WAVEFORM_PROOF_ISSUERS=waveform.tts=interface;waveform.stt=interface
 ```
 
-It may also set `ACCOUNTS_URL`, `ACCOUNTS_API_URL`, `WAVEFORM_PUBLIC_URL`, `WAVEFORM_ACCOUNTS_TIMEOUT_SECONDS`,
-`WAVEFORM_ACCOUNTS_WEBHOOK_SECRET_PREVIOUS` and the `WAVEFORM_BRIEFCASE_*` settings; anything else is refused.
+It may also set `SILICON_ACCOUNTS_BACKEND_URL`, `SILICON_WAVEFORM_BACKEND_URL`, `WAVEFORM_ACCOUNTS_TIMEOUT_SECONDS`,
+`WAVEFORM_ACCOUNTS_WEBHOOK_SECRET_PREVIOUS` and the `SILICON_BRIEFCASE_*` and `WAVEFORM_BRIEFCASE_*` settings; anything else is refused.
 `--mapping` (rows `iam_principal_id,accounts_uuid`) is optional: without it, link earlier data later with
 `waveform-api link-identities`.
 
@@ -113,22 +112,7 @@ previous release tolerates; a release with migrations needs a database restore i
 
 ## The website
 
-```sh
-python3 install-frontend.py --image 234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-waveform-production@sha256:DIGEST
-```
-
-It replaces only the `waveform-frontend` container with the Next.js website built from `web/` (a standalone Next.js
-server listening on port 4325, so Caddy's route is unchanged), and does not touch the native API, Caddy, PostgreSQL
-or Interface. The website signs Carbons in with Silicon Accounts and keeps each session in a sealed cookie, so the
-container holds no state. Its secrets are in `/etc/waveform/web.env` (root, `0600`): `APP_SECRET` is copied from
-`native.env`'s `WAVEFORM_APP_SECRET` on every run, and `SESSION_SECRET` is generated once and kept (a new one signs
-every browser out). The other settings are passed as plain values: `APP_ID=waveform`, `ACCOUNTS_URL`,
-`APP_API_URL=https://backend.waveform.teamofsilicons.com` and `PUBLIC_URL=https://waveform.teamofsilicons.com`.
-
-The container runs read-only with `/tmp` and `/app/.next/cache` as small memory filesystems and a 256 MiB memory
-limit. The script checks `GET /auth/session` inside the container and restores the previous unit if it does not
-answer. The earlier website's session store, `/var/lib/waveform/frontend-sessions`, is no longer mounted; it is left
-in place until a Carbon decides to delete it.
+It does not run here: the pages of `waveform.teamofsilicons.com` are on Vercel ([`web`](../../web/README.md#deployment)).
 
 ## First native install
 

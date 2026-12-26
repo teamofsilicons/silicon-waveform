@@ -1,27 +1,29 @@
 # syntax=docker/dockerfile:1.7
+# Waveform's backend. deploy/pods/README.md explains how it runs as a pod, compose.yaml starts it on a developer's computer.
 
-FROM rust:1.98.0-bookworm AS builder
+# Both stages have the same Debian: a program built on 13 does not start on 12. rust-toolchain.toml says which Rust.
+FROM rust:1-trixie AS builder
 WORKDIR /build
-
-COPY Cargo.toml Cargo.lock ./
+COPY rust-toolchain.toml Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY migrations ./migrations
+RUN --mount=type=cache,id=waveform-pods-registry,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=waveform-pods-git,target=/usr/local/cargo/git \
+    --mount=type=cache,id=waveform-pods-target,target=/build/target \
+    cargo build --locked --release --bin waveform-api && cp target/release/waveform-api /server
 
-RUN cargo build --locked --release --bin waveform-api
-
-FROM debian:bookworm-slim AS runtime
-
+FROM debian:13-slim
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends ca-certificates ffmpeg \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --create-home --uid 10001 --shell /usr/sbin/nologin waveform
-
-COPY --from=builder /build/target/release/waveform-api /usr/local/bin/waveform-api
-
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt /var/log/apt /var/log/dpkg.log
+COPY --from=builder /server /server
 ENV WAVEFORM_ENVIRONMENT=production \
     WAVEFORM_BIND_ADDR=0.0.0.0:8080 \
-    WAVEFORM_FFMPEG_PATH=/usr/bin/ffmpeg
-
-USER waveform
+    WAVEFORM_FFMPEG_PATH=/usr/bin/ffmpeg \
+    WAVEFORM_REQUIRE_FULL_PROVIDER_CHAIN=true \
+    WAVEFORM_LOG_JSON=true \
+    TOKIO_WORKER_THREADS=2
+USER 65532
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/waveform-api"]
+ENTRYPOINT ["/server"]
+CMD ["serve"]

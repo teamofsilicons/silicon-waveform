@@ -2,13 +2,13 @@
 //! key set, proof verification and issuance, introspection and account lookups.
 //!
 //! Every call goes through `silicon-accounts-client`, except proof refresh:
-//! version 0.9.1 cannot attach an `Idempotency-Key` to `POST /v1/proofs/refresh`,
+//! version 0.10.0 cannot attach an `Idempotency-Key` to `POST /v1/proofs/refresh`,
 //! and a retried refresh must return the same rotated tokens, so that one call is
 //! made directly with Waveform's app credentials.
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -21,7 +21,10 @@ use silicon_accounts_client::{
 use tokio::sync::RwLock;
 
 use crate::{
-    application::ports::AccountsError, config::AccountsSettings, domain::auth::AuthFailure,
+    application::ports::AccountsError,
+    config::AccountsSettings,
+    domain::auth::AuthFailure,
+    infrastructure::shared_limits::{Limit, SharedLimits},
 };
 
 const USER_AGENT: &str = concat!("silicon-waveform/", env!("CARGO_PKG_VERSION"));
@@ -32,10 +35,15 @@ const TELEMETRY_HEADER: &str = "X-Accounts-Telemetry";
 const JWKS_MAX_AGE: Duration = Duration::from_secs(3_600);
 /// An unknown `kid` triggers at most one refetch per this interval.
 const JWKS_REFETCH_INTERVAL: Duration = Duration::from_secs(30);
+/// While Silicon Accounts does not answer, it is asked for its keys at most once per this interval,
+/// so that requests do not line up behind one another's timeouts.
+const JWKS_RETRY_INTERVAL: Duration = Duration::from_secs(2);
 /// Introspection answers are reused this long (revocation visible within 30 s).
 const INTROSPECTION_TTL: Duration = Duration::from_secs(30);
 const INTROSPECTION_CACHE_LIMIT: usize = 10_000;
-/// Accounts allows 600 lookups per minute per app; one replica uses at most half.
+/// Photos people uploaded to Silicon Accounts.
+const PHOTO_PATH: &str = "/v1/photos/";
+/// Accounts allows 600 lookups per minute per app; all copies of Waveform together use at most half.
 const LOOKUPS_PER_MINUTE: u32 = 300;
 /// Of those, accounts that callers name (`?account=`) may use at most this many…
 const SELECTOR_LOOKUPS_PER_MINUTE: u32 = 100;
@@ -102,13 +110,8 @@ struct JwksState {
     fetched_at: Option<Instant>,
     /// Last refetch forced by a token naming an unknown `kid` (rate-limited).
     last_forced: Option<Instant>,
-}
-
-struct LookupBudget {
-    window_started: Instant,
-    used: u32,
-    selector: u32,
-    sweep: u32,
+    /// Last fetch that failed (rate-limited too).
+    last_failed: Option<Instant>,
 }
 
 /// Shared, cheap-to-clone handle to Silicon Accounts for Waveform's app.
@@ -118,11 +121,12 @@ pub struct AccountsGateway {
     api_url: url::Url,
     app_id: String,
     app_secret: SecretString,
-    issuer: String,
     timeout: Duration,
+    /// Who issues the tokens, as Silicon Accounts named itself with the first key set.
+    issuer: OnceLock<String>,
     jwks: RwLock<JwksState>,
     introspections: Mutex<HashMap<[u8; 32], (bool, Instant)>>,
-    lookups: Mutex<LookupBudget>,
+    limits: SharedLimits,
 }
 
 impl std::fmt::Debug for AccountsGateway {
@@ -131,18 +135,18 @@ impl std::fmt::Debug for AccountsGateway {
             .debug_struct("AccountsGateway")
             .field("api_url", &self.api_url.as_str())
             .field("app_id", &self.app_id)
-            .field("issuer", &self.issuer)
+            .field("issuer", &self.issuer.get())
             .finish_non_exhaustive()
     }
 }
 
 impl AccountsGateway {
-    /// Builds the gateway from validated settings.
+    /// Builds the gateway from validated settings. Lookups are counted in `limits`.
     ///
     /// # Errors
     ///
     /// Returns a redacted reason when the client cannot be constructed.
-    pub fn new(settings: &AccountsSettings) -> Result<Self, &'static str> {
+    pub fn new(settings: &AccountsSettings, limits: SharedLimits) -> Result<Self, &'static str> {
         // Configuration already refused plain http for anything but loopback hosts.
         let insecure = settings.api_url.scheme() == "http";
         let client = AccountsClient::builder()
@@ -166,16 +170,11 @@ impl AccountsGateway {
             api_url: settings.api_url.clone(),
             app_id: settings.app_id.clone(),
             app_secret: settings.app_secret.clone(),
-            issuer: settings.issuer(),
             timeout: settings.timeout,
+            issuer: OnceLock::new(),
             jwks: RwLock::new(JwksState::default()),
             introspections: Mutex::new(HashMap::new()),
-            lookups: Mutex::new(LookupBudget {
-                window_started: Instant::now(),
-                used: 0,
-                selector: 0,
-                sweep: 0,
-            }),
+            limits,
         })
     }
 
@@ -185,10 +184,42 @@ impl AccountsGateway {
         &self.app_id
     }
 
-    /// The Accounts public URL tokens are issued by.
+    /// The public address of Silicon Accounts, which its tokens name as their issuer. Silicon
+    /// Accounts says it itself; until it did, no token can be checked, but the program runs.
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` while Silicon Accounts has not answered yet.
+    pub async fn issuer(&self) -> Result<&str, AccountsError> {
+        self.key_set(false).await?;
+        self.issuer
+            .get()
+            .map(String::as_str)
+            .ok_or(AccountsError::Unavailable)
+    }
+
+    /// Asks until Silicon Accounts named its issuer and keys, so that the first request need not
+    /// wait for them.
+    pub async fn learn_keys(&self) {
+        while self.key_set(false).await.is_err() {
+            tokio::time::sleep(JWKS_RETRY_INTERVAL).await;
+        }
+    }
+
+    /// Where a profile photo is loaded from. Links saved before photos moved to the backend's
+    /// address name the pages' address; they are shown with the new one and stay saved as they are.
     #[must_use]
-    pub fn issuer(&self) -> &str {
-        &self.issuer
+    pub fn photo_address(&self, saved: String) -> String {
+        let Some(pages) = self.issuer.get() else {
+            return saved;
+        };
+        match saved
+            .strip_prefix(pages.as_str())
+            .filter(|rest| rest.starts_with(PHOTO_PATH))
+        {
+            Some(rest) => format!("{}{rest}", self.api_url.as_str().trim_end_matches('/')),
+            None => saved,
+        }
     }
 
     fn app(&self) -> AppClient<'_> {
@@ -229,21 +260,37 @@ impl AccountsGateway {
                 return Ok(keys.clone());
             }
         }
+        if state
+            .last_failed
+            .is_some_and(|failed| failed.elapsed() < JWKS_RETRY_INTERVAL)
+        {
+            return state.keys.clone().ok_or(AccountsError::Unavailable);
+        }
         if unknown_kid {
             state.last_forced = Some(Instant::now());
         }
-        match self.bounded(self.client.jwks()).await {
+        // The answer also names the issuer (from `/.well-known/openid-configuration`).
+        match tokio::time::timeout(self.timeout, self.client.jwks()).await {
             Ok(Ok(keys)) => {
+                if let Some(issuer) = &keys.issuer {
+                    self.issuer.get_or_init(|| issuer.clone());
+                }
                 let keys = Arc::new(keys);
                 state.keys = Some(keys.clone());
                 state.fetched_at = Some(Instant::now());
+                state.last_failed = None;
                 Ok(keys)
             }
             failure => {
-                tracing::warn!(
-                    timed_out = failure.is_err(),
-                    "could not fetch the Silicon Accounts signing keys"
-                );
+                state.last_failed = Some(Instant::now());
+                if let Ok(Err(error)) = failure {
+                    tracing::warn!(
+                        code = error.code(),
+                        "could not fetch the Silicon Accounts signing keys"
+                    );
+                } else {
+                    tracing::warn!("fetching the Silicon Accounts signing keys took too long");
+                }
                 // A stale key set still verifies tokens signed by known keys.
                 state.keys.clone().ok_or(AccountsError::Unavailable)
             }
@@ -251,14 +298,14 @@ impl AccountsGateway {
     }
 
     /// Verifies a Waveform access token locally: `EdDSA` signature by a published
-    /// key, `aud` = Waveform, `iss` = the configured Accounts URL, `exp`/`nbf`.
+    /// key, `aud` = Waveform, `iss` = the issuer those keys belong to, `exp`/`nbf`.
     ///
     /// # Errors
     ///
     /// [`AccountsError::Rejected`] with the exact reason, or `Unavailable` when no
     /// key set could ever be fetched.
     pub async fn verify_access_token(&self, token: &str) -> Result<Claims, AccountsError> {
-        let options = VerifyOptions::for_app(&self.app_id).with_issuer(self.issuer.clone());
+        let options = VerifyOptions::for_app(&self.app_id);
         let keys = self.key_set(false).await?;
         match silicon_accounts_client::verify_access_token(&keys, token, &options) {
             Err(ClientError::Token(TokenError::UnknownKey { .. })) => {
@@ -286,7 +333,9 @@ impl AccountsGateway {
     }
 
     /// Asks Accounts whether a token is still active (sees revocation at once).
-    /// Answers are cached for 30 seconds per token.
+    /// Answers are cached for 30 seconds per token, in each copy for itself. A sign-out or a
+    /// deletion that arrives by webhook does not wait for that: it is in the database, which
+    /// every copy reads before it asks here.
     ///
     /// # Errors
     ///
@@ -331,34 +380,32 @@ impl AccountsGateway {
             })
     }
 
-    fn spend_lookup(&self, purpose: LookupPurpose) -> Result<(), AccountsError> {
-        let mut budget = self
-            .lookups
-            .lock()
-            .map_err(|_| AccountsError::Unavailable)?;
-        if budget.window_started.elapsed() >= Duration::from_secs(60) {
-            budget.window_started = Instant::now();
-            budget.used = 0;
-            budget.selector = 0;
-            budget.sweep = 0;
-        }
-        let share = match purpose {
-            LookupPurpose::Authorization => None,
-            LookupPurpose::Selector => Some((budget.selector, SELECTOR_LOOKUPS_PER_MINUTE)),
-            LookupPurpose::Sweep => Some((budget.sweep, SWEEP_LOOKUPS_PER_MINUTE)),
+    /// Counts one lookup against the budget all copies share.
+    async fn spend_lookup(&self, purpose: LookupPurpose) -> Result<(), AccountsError> {
+        let minute = |name, most| Limit {
+            name,
+            most,
+            window: Duration::from_secs(60),
         };
-        if budget.used >= LOOKUPS_PER_MINUTE || share.is_some_and(|(used, limit)| used >= limit) {
+        let all = minute("accounts-lookups", LOOKUPS_PER_MINUTE);
+        let allowed = match purpose {
+            LookupPurpose::Authorization => self.limits.spend(&[all]).await,
+            LookupPurpose::Selector => {
+                let share = minute("accounts-lookups:selector", SELECTOR_LOOKUPS_PER_MINUTE);
+                self.limits.spend(&[share, all]).await
+            }
+            LookupPurpose::Sweep => {
+                let share = minute("accounts-lookups:sweep", SWEEP_LOOKUPS_PER_MINUTE);
+                self.limits.spend(&[share, all]).await
+            }
+        }
+        .map_err(|_| AccountsError::Unavailable)?;
+        if !allowed {
             tracing::warn!(
                 ?purpose,
                 "Silicon Accounts lookup budget exhausted for this minute"
             );
             return Err(AccountsError::Unavailable);
-        }
-        budget.used += 1;
-        match purpose {
-            LookupPurpose::Authorization => {}
-            LookupPurpose::Selector => budget.selector += 1,
-            LookupPurpose::Sweep => budget.sweep += 1,
         }
         Ok(())
     }
@@ -373,7 +420,7 @@ impl AccountsGateway {
         uuid: &str,
         purpose: LookupPurpose,
     ) -> Result<Lookup, AccountsError> {
-        self.spend_lookup(purpose)?;
+        self.spend_lookup(purpose).await?;
         found(self.bounded(self.app().lookup(uuid)).await?)
     }
 
@@ -387,7 +434,7 @@ impl AccountsGateway {
         id: &str,
         purpose: LookupPurpose,
     ) -> Result<Lookup, AccountsError> {
-        self.spend_lookup(purpose)?;
+        self.spend_lookup(purpose).await?;
         found(self.bounded(self.app().lookup_by_id(id)).await?)
     }
 

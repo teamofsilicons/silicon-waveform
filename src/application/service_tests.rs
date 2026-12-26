@@ -15,6 +15,7 @@ use super::{
     ServicePolicy, ServiceResponse, SpeechRequestContext, StorageBoundary, WaveformService,
 };
 use crate::{
+    application::media_memory::MediaMemory,
     application::ports::{
         AccountsError, AccountsPort, AudioNormalizationError, AudioNormalizer, BriefcaseError,
         BriefcaseFileAccessRequest, BriefcasePort, HeldAudio, HeldAudioError, HeldAudioStore,
@@ -27,7 +28,7 @@ use crate::{
             AccessToken, AuthFailure, AuthorizationRequest, AuthorizedActor, BriefcaseProof,
             InboundCredentials, ProofToken,
         },
-        error::{Dependency, WaveformError},
+        error::{Dependency, ErrorCode, WaveformError},
         idempotency::{
             CompletedSpeechOperation, CompletedTtsOperation, IdempotencyClaim,
             IdempotencyCompletion, IdempotencyDecision, IdempotencyKey, IdempotencyLease,
@@ -1011,13 +1012,13 @@ async fn tts_replay_denial_never_reruns_a_provider_or_changes_the_record() {
 
 #[tokio::test]
 async fn held_tts_replay_requires_the_audio_to_still_be_held() {
-    let mut completed = replayed_tts_result(request_id(13));
-    completed.storage = AudioStorage::Held {
+    let held_at = |address: String| AudioStorage::Held {
         reason: HeldReason::BriefcaseUnavailable,
-        audio_url: Url::parse("https://backend.waveform.test/api/v1/audio/x")
-            .unwrap_or_else(|_| unreachable!()),
+        audio_url: Url::parse(&address).unwrap_or_else(|_| unreachable!()),
         expires_at: datetime!(2026-08-31 01:02:03 UTC),
     };
+    let mut completed = replayed_tts_result(request_id(13));
+    completed.storage = held_at("https://earlier.waveform.test/api/v1/audio/x".to_owned());
     let fixture = fixture(
         IdempotencyDecision::Replay(CompletedSpeechOperation::Tts(completed.clone())),
         provider_failures_for_tts(),
@@ -1028,7 +1029,17 @@ async fn held_tts_replay_requires_the_audio_to_still_be_held() {
             .service
             .synthesize(context(request_id(97), "held-replay"), tts_request())
             .await,
-        Ok(ServiceResponse::replayed(completed.into_result()))
+        // The saved answer names an address Waveform had before; the repeated one names today's.
+        Ok(ServiceResponse::replayed(
+            CompletedTtsOperation {
+                storage: held_at(format!(
+                    "https://backend.waveform.test/api/v1/audio/{}",
+                    request_id(13)
+                )),
+                ..completed
+            }
+            .into_result()
+        ))
     );
     assert!(lock(&fixture.authority.calls).is_empty());
     assert!(lock(&fixture.briefcase.verified_accesses).is_empty());
@@ -1098,6 +1109,34 @@ async fn stt_replay_denial_never_exposes_the_cached_transcript() {
         .await;
     assert_eq!(result, Err(WaveformError::SourceNotFound));
     assert!(lock(&fixture.briefcase.read_request_ids).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_transcription_without_a_place_is_refused_after_a_minute_and_releases_its_lease() {
+    let mut fixture = fixture(
+        acquired(23),
+        provider_failures_for_tts(),
+        provider_failures_for_stt(),
+    );
+    fixture.service.media_memory = MediaMemory::new(1);
+    let somebody_else = Uuid::from_u128(999);
+    let held = fixture
+        .service
+        .media_memory
+        .reserve(somebody_else, 1, Duration::ZERO)
+        .await;
+    assert!(held.is_some());
+    let started = tokio::time::Instant::now();
+    let result = fixture
+        .service
+        .transcribe(context(request_id(24), "no-place"), stt_request())
+        .await;
+    assert_eq!(result, Err(WaveformError::Overloaded));
+    assert_eq!(started.elapsed().as_secs(), 60);
+    assert!(lock(&fixture.briefcase.read_request_ids).is_empty());
+    let releases = lock(&fixture.idempotency.releases);
+    assert_eq!(releases.len(), 1);
+    assert_eq!(releases[0].failure_code, Some(ErrorCode::TooManyRequests));
 }
 
 #[tokio::test]

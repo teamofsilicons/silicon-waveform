@@ -45,13 +45,13 @@ require = upgrade.require
 
 # Keys the accounts env file may set, and the ones it must.
 ACCOUNTS_KEYS = (
-    "ACCOUNTS_URL", "ACCOUNTS_API_URL", "WAVEFORM_APP_ID", "WAVEFORM_APP_SECRET", "WAVEFORM_ACCOUNTS_WEBHOOK_SECRET",
+    "SILICON_ACCOUNTS_BACKEND_URL", "WAVEFORM_APP_ID", "WAVEFORM_APP_SECRET", "WAVEFORM_ACCOUNTS_WEBHOOK_SECRET",
     "WAVEFORM_ACCOUNTS_WEBHOOK_SECRET_PREVIOUS", "WAVEFORM_ACCOUNTS_TIMEOUT_SECONDS", "WAVEFORM_PROOF_ISSUERS",
-    "WAVEFORM_PUBLIC_URL", "WAVEFORM_BRIEFCASE_APP_ID", "WAVEFORM_BRIEFCASE_APP_FOLDER", "WAVEFORM_BRIEFCASE_BASE_URL",
-    "WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN",
+    "SILICON_WAVEFORM_BACKEND_URL", "WAVEFORM_BRIEFCASE_APP_ID", "WAVEFORM_BRIEFCASE_APP_FOLDER", "SILICON_BRIEFCASE_BACKEND_URL",
+    "SILICON_BRIEFCASE_URL",
 )
 REQUIRED_KEYS = ("WAVEFORM_APP_SECRET", "WAVEFORM_ACCOUNTS_WEBHOOK_SECRET")
-DEFAULTS = (("ACCOUNTS_URL", upgrade.DEFAULT_ACCOUNTS_URL), ("WAVEFORM_BRIEFCASE_APP_ID", "briefcase"))
+DEFAULTS = (("SILICON_ACCOUNTS_BACKEND_URL", upgrade.DEFAULT_ACCOUNTS_BACKEND_URL), ("WAVEFORM_BRIEFCASE_APP_ID", "briefcase"))
 KEY_LINE = re.compile(rb"^([A-Z][A-Z0-9_]*)=")
 
 
@@ -81,8 +81,8 @@ def read_accounts_env(path):
     for key in ("WAVEFORM_ACCOUNTS_WEBHOOK_SECRET", "WAVEFORM_ACCOUNTS_WEBHOOK_SECRET_PREVIOUS"):
         require(key not in values or values[key].startswith("whsec_"),
                 f"{key} must be the whsec_ secret Silicon Accounts generated for Waveform's webhook")
-    for key in ("ACCOUNTS_URL", "ACCOUNTS_API_URL", "WAVEFORM_PUBLIC_URL", "WAVEFORM_BRIEFCASE_BASE_URL",
-                "WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN"):
+    for key in ("SILICON_ACCOUNTS_BACKEND_URL", "SILICON_WAVEFORM_BACKEND_URL", "SILICON_BRIEFCASE_BACKEND_URL",
+                "SILICON_BRIEFCASE_URL"):
         require(key not in values or values[key].startswith("https://"), f"{key} must be an https:// origin")
     require(values.get("WAVEFORM_APP_ID", upgrade.APP_ID) == upgrade.APP_ID, "WAVEFORM_APP_ID must be waveform")
     require(values.get("WAVEFORM_BRIEFCASE_APP_ID", "briefcase") != upgrade.APP_ID,
@@ -196,8 +196,8 @@ def link_identities(release, mapping, backup):
 
 
 def accounts_request(content, method, path, body=None, idempotency_key=None):
-    base = (upgrade.env_value(content, "ACCOUNTS_API_URL") or upgrade.env_value(content, "ACCOUNTS_URL")
-            or upgrade.DEFAULT_ACCOUNTS_URL).rstrip("/")
+    base = (upgrade.env_value(content, "SILICON_ACCOUNTS_BACKEND_URL")
+            or upgrade.DEFAULT_ACCOUNTS_BACKEND_URL).rstrip("/")
     basic = base64.b64encode(f"{upgrade.APP_ID}:{upgrade.env_value(content, 'WAVEFORM_APP_SECRET')}".encode()).decode()
     headers = {"authorization": "Basic " + basic, "accept": "application/json"}
     if body is not None:

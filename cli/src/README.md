@@ -30,18 +30,19 @@ package for Silicon Apps; [releases](../../docs/releases.md) has the steps.
 
 | Flag | Variable | What it is |
 | --- | --- | --- |
-| `--url` | `WAVEFORM_URL` | The Waveform to call |
-| `--accounts-url` | `ACCOUNTS_URL` | The Silicon Accounts to sign in at |
+| `--waveform-backend-url` | `SILICON_WAVEFORM_BACKEND_URL` | The Waveform to call |
+| `--accounts-backend-url` | `SILICON_ACCOUNTS_BACKEND_URL` | The Silicon Accounts to sign in at |
 | `--profile` | `WAVEFORM_PROFILE` | Which saved sign-in to use |
 | | `SILICON_HOME` | The folder that holds `.waveform` (default: your home folder) |
 
-The default addresses are in `client/src/lib.rs`.
+`addresses.rs` chooses each address: the flag, else the variable, else the one saved with `waveform config`, else the default in
+`client/src/endpoints.rs`.
 
 ## Where data is kept
 
 In `.waveform/dir` under `SILICON_HOME` or your home folder, readable only by you: one file per sign-in, separate for each
-profile and each Silicon Accounts address. `waveform config home DIR` moves that folder; the choice is remembered in
-`.waveform/config.json`. `waveform audio` writes the MP3 where you ask.
+profile and each Silicon Accounts backend. `waveform config home DIR` moves that folder; the choice and any saved address
+are in `.waveform/config.json`. `waveform audio` writes the MP3 where you ask.
 
 ## Things that surprise people
 

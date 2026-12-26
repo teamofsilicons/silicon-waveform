@@ -13,9 +13,10 @@ use silicon_waveform_client::{
     REPOSITORY_URL, SILICON_SIGN_IN, SLT_MINT_COMMAND, SttRequest, TtsProviderOptions, TtsRequest,
 };
 
+use crate::addresses::{Addresses, Backend, accounts_name};
 use crate::args::{
-    AccountArg, AudioArgs, Command, ConfigCommand, JobsArgs, PreferencesArgs, ProofArg,
-    ProviderKeysArgs, ProviderKeysCommand, ReportArgs, StorageCommand, SttArgs, TtsArgs,
+    AccountArg, AddressArgs, AudioArgs, Command, ConfigCommand, JobsArgs, PreferencesArgs,
+    ProofArg, ProviderKeysArgs, ProviderKeysCommand, ReportArgs, StorageCommand, SttArgs, TtsArgs,
 };
 use crate::auth::{Ctx, call, proof_client, rfc3339};
 use crate::output::{CliError, CliResult, EXIT_FAILURE, Outcome};
@@ -652,12 +653,13 @@ pub async fn contracts(ctx: &Ctx) -> CliResult<Outcome> {
 // ---- discovery, docs and local configuration ------------------------------------------------
 
 /// The `accounts --json` object: Waveform's app id and where to sign in. Static and offline:
-/// it reads no file and sends no request, so it answers in any environment.
-pub fn accounts_json(api_url: &str, accounts_url: &str) -> Value {
+/// it reads no sign-in and sends no request, so it answers in any environment.
+pub fn accounts_json(addresses: &Addresses) -> Value {
     json!({
         "app_id": APP_ID,
-        "accounts_url": normalize_url(accounts_url),
-        "api_url": normalize_url(api_url),
+        "accounts_url": accounts_name(&addresses.accounts),
+        "accounts_backend_url": normalize_url(&addresses.accounts),
+        "api_url": normalize_url(&addresses.waveform),
         "docs_url": DOCS_URL,
         "version": env!("CARGO_PKG_VERSION"),
         "proof_scopes": PROOF_SCOPES,
@@ -670,12 +672,12 @@ pub fn accounts_json(api_url: &str, accounts_url: &str) -> Value {
 }
 
 /// `waveform accounts`.
-pub fn accounts(api_url: &str, accounts_url: &str) -> Outcome {
-    let json = accounts_json(api_url, accounts_url);
+pub fn accounts(addresses: &Addresses) -> Outcome {
+    let json = accounts_json(addresses);
     let text = format!(
         "Waveform's app id at Silicon Accounts is {APP_ID}.\n  Silicon Accounts  {}\n  Waveform API      {}\n  Docs              {DOCS_URL}\n  Version           {}\nSign in:\n  Carbon   {CARBON_SIGN_IN}\n  Silicon  {SILICON_SIGN_IN}",
-        normalize_url(accounts_url),
-        normalize_url(api_url),
+        normalize_url(&addresses.accounts),
+        normalize_url(&addresses.waveform),
         env!("CARGO_PKG_VERSION"),
     );
     Outcome::new(json, text)
@@ -698,6 +700,45 @@ pub fn guide(topic: &str) -> &'static str {
 pub fn docs(topic: &str) -> Outcome {
     let text = guide(topic);
     Outcome::new(json!({"topic": topic, "markdown": text}), text)
+}
+
+/// `waveform config accounts-backend-url` and `waveform-backend-url`.
+fn save_address(backend: Backend, args: &AddressArgs) -> CliResult<Outcome> {
+    let saved = args
+        .address
+        .as_deref()
+        .map(|address| backend.check(address))
+        .transpose()?;
+    crate::home::save_setting(backend.setting(), saved.as_deref())?;
+    let mut text = match &saved {
+        Some(address) => format!(
+            "Waveform uses {address} from now on ({}).",
+            backend.setting()
+        ),
+        None => format!(
+            "Waveform uses the default {} again ({}).",
+            backend.default_url(),
+            backend.setting()
+        ),
+    };
+    if backend == Backend::Accounts {
+        text.push_str(
+            " A sign-in belongs to one Silicon Accounts: sign in again if this changed it.",
+        );
+    }
+    let overridden_by = backend.environment_value().map(|_| backend.variable());
+    if let Some(name) = overridden_by {
+        text.push_str(&format!(" {name} is set here and still wins over it."));
+    }
+    Ok(Outcome::new(
+        json!({
+            "setting": backend.setting(),
+            "address": saved.as_deref().unwrap_or(backend.default_url()),
+            "saved": saved.is_some(),
+            "overridden_by": overridden_by,
+        }),
+        text,
+    ))
 }
 
 /// `waveform config …`.
@@ -723,7 +764,8 @@ pub fn config(ctx: &Ctx, command: &ConfigCommand) -> CliResult<Outcome> {
                 "session_file": store.path(),
                 "signed_in": signed_in,
                 "api_url": normalize_url(&ctx.api_url),
-                "accounts_url": normalize_url(&ctx.accounts_url),
+                "accounts_url": accounts_name(&ctx.accounts_url),
+                "accounts_backend_url": normalize_url(&ctx.accounts_url),
             });
             let who = json["signed_in"]["id"]
                 .as_str()
@@ -754,6 +796,8 @@ pub fn config(ctx: &Ctx, command: &ConfigCommand) -> CliResult<Outcome> {
                 ),
             ))
         }
+        ConfigCommand::AccountsBackendUrl(args) => save_address(Backend::Accounts, args),
+        ConfigCommand::WaveformBackendUrl(args) => save_address(Backend::Waveform, args),
         ConfigCommand::Telemetry { .. } => Ok(telemetry_removed()),
     }
 }

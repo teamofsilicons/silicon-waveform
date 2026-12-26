@@ -4,7 +4,7 @@ The exact steps for building an app's web frontend from the kit: Briefcase, DM, 
 MCPort, or any Silicon app with its own service. Do them in order; each ends with something you can check.
 
 The kit assumes the app's service already accepts Silicon Accounts access tokens (an EdDSA JWT with `aud` = the app's
-`app_id` and `iss` = the Accounts public URL, verified against `{ACCOUNTS_URL}/.well-known/jwks.json`) and answers
+`app_id` and `iss` = the Accounts public URL, verified against `{SILICON_ACCOUNTS_BACKEND_URL}/.well-known/jwks.json`) and answers
 errors as `{"error": {"code", "message", "hint"}}`. Silicon Accounts' docs: `docs/start/add-sign-in.md`,
 `docs/start/tokens.md`, `docs/reference/rust-client.md` (`verify_access_token_locally`).
 
@@ -60,13 +60,13 @@ tests read the config).
 
 ## 3. Register the web frontend at Silicon Accounts
 
-The redirect URI is exactly `{PUBLIC_URL}/auth/callback`. Register one per place the frontend runs: production
+The redirect URI is exactly `{SILICON_WAVEFORM_URL}/auth/callback`. Register one per place the frontend runs: production
 (`https://<domain>/auth/callback`), and for local work `http://127.0.0.1:<port>/auth/callback` and
 `http://localhost:<port>/auth/callback`. Arrays replace, so read the current list and send it back whole, with the
 version you read:
 
 ```sh
-APP=remind; ACCOUNTS=http://127.0.0.1:9589          # production: https://accounts.teamofsilicons.com (with care)
+APP=remind; ACCOUNTS=http://127.0.0.1:9589          # production: https://backend.accounts.teamofsilicons.com (with care)
 curl -s -u "$APP:$APP_SECRET" "$ACCOUNTS/v1/apps/$APP" | jq '{v: .config_version, uris: .signin_config.redirect_uris}'
 curl -s -X PATCH -u "$APP:$APP_SECRET" "$ACCOUNTS/v1/apps/$APP/signin-config" -H 'Content-Type: application/json' \
   -d '{"expected_version": 7, "redirect_uris": ["…every uri you read…", "http://127.0.0.1:4180/auth/callback", "http://localhost:4180/auth/callback"]}'
@@ -76,27 +76,26 @@ On the shared local test stack, keep `http://127.0.0.1:9593/<app>/callback` in t
 for (`required_fields`, `optional_fields`) in the same way if `signIn.scopes` changed.
 
 Check: `curl -s -o /dev/null -w '%{redirect_url}\n' http://127.0.0.1:<port>/auth/sign-in` goes to
-`<ACCOUNTS_URL>/authorize?app_id=<app>&redirect_uri=…`, and that page shows the app's sign-in, not an error page.
+`<Silicon Accounts>/authorize?app_id=<app>&redirect_uri=…`, and that page shows the app's sign-in, not an error page.
 
 ## 4. Set the environment
 
 Locally, `cp .env.example .env.local` and fill it in. On Vercel: Project → Settings → Environment Variables, the same
-names for Production, and for Preview only with a `PUBLIC_URL` whose callback is registered (a fixed preview domain);
+names for Production, and for Preview only with a `SILICON_WAVEFORM_URL` whose callback is registered (a fixed preview domain);
 mark `APP_SECRET` and `SESSION_SECRET` sensitive.
 
 | Variable | Local | Production |
 | --- | --- | --- |
 | `APP_ID` | the app_id (or leave it to the config) | the same |
 | `APP_SECRET` | the app's secret on the stack (`test-stack.json` → `apps.<app>.app_secret`) | the production secret, from wherever the service keeps it; never in the repository |
-| `ACCOUNTS_URL` | `http://localhost:9590` | `https://accounts.teamofsilicons.com` |
-| `ACCOUNTS_API_URL` | `http://127.0.0.1:9589` | leave unset (or a private address of the Accounts API) |
-| `APP_API_URL` | the service on the app's port (`http://127.0.0.1:4181`) | the service's origin (https unless it is on a private network beside this server) |
+| `SILICON_ACCOUNTS_BACKEND_URL` | `http://127.0.0.1:9589` | leave unset (`https://backend.accounts.teamofsilicons.com`), or the backend of your own Silicon Accounts |
+| `SILICON_WAVEFORM_BACKEND_URL` | the service on the app's port (`http://127.0.0.1:4181`) | leave unset, or the service's https address |
 | `SESSION_SECRET` | `openssl rand -base64 48` | a new `openssl rand -base64 48`, never the local one |
-| `PUBLIC_URL` | `http://127.0.0.1:<port>` | `https://<domain>` |
+| `SILICON_WAVEFORM_URL` | `http://127.0.0.1:<port>` | leave unset, or `https://<domain>` |
 | `EXTRA_IMG_ORIGINS` | `http://127.0.0.1:9594` (the stack's mock Iris) | leave unset unless photos come from elsewhere |
 
-Check: `pnpm build && pnpm start` prints `<app>: <PUBLIC_URL> signs Carbons in on <ACCOUNTS_URL> and calls its service
-at <APP_API_URL>`. With a setting missing it exits and names it.
+Check: `pnpm build && pnpm start` prints `<app>: <SILICON_WAVEFORM_URL> signs Carbons in on <Silicon Accounts> and calls its service
+at <SILICON_WAVEFORM_BACKEND_URL>`. With a setting missing it exits and names it.
 
 ## 5. Delete the demo
 
@@ -130,7 +129,7 @@ Check each screen in both themes, at 1440 and 390 wide, with the keyboard alone.
 
 ## 7. Call the service
 
-The browser calls `/api/<the service's own path>`; the kit forwards it to `APP_API_URL` unchanged and adds
+The browser calls `/api/<the service's own path>`; the kit forwards it to `SILICON_WAVEFORM_BACKEND_URL` unchanged and adds
 `Authorization: Bearer <access token>`. So the old frontend's `fetch("https://service/v1/x", { headers: { Authorization
 } })` becomes `api.get("/v1/x")` in a client component, or `apiFetch("/v1/x")` in a Server Component.
 
@@ -219,10 +218,10 @@ Everything a Carbon or Silicon reads: pages, buttons, errors, toasts, `llms.txt`
 ## 12. Before you ship
 
 - [ ] `pnpm typecheck && pnpm lint && pnpm test && pnpm build` pass; `pnpm test:e2e` passes against the local stack.
-- [ ] Every redirect URI is registered (step 3); production's `PUBLIC_URL` is https.
+- [ ] Every redirect URI is registered (step 3); production's `SILICON_WAVEFORM_URL` is https.
 - [ ] The environment is set in every deployment; `SESSION_SECRET` is new and only there; `APP_SECRET` is nowhere in
       the repository, the config or the browser bundle (`grep -r sa_app_ .next/static` finds nothing).
-- [ ] Profile photos load (their origin is `ACCOUNTS_URL`, Iris, or in `EXTRA_IMG_ORIGINS`).
+- [ ] Profile photos load (their origin is Silicon Accounts, `SILICON_IRIS_URL`, or in `EXTRA_IMG_ORIGINS`).
 - [ ] The landing page, `llms.txt` and the metadata say what the app does in its own words; `llms.txt` is replaced by
       the Carbon's own text once they write it.
 - [ ] Every page has been looked at in both themes at 1440 and 390 wide, and used with the keyboard alone.

@@ -13,11 +13,11 @@ use std::{future::IntoFuture as _, str::FromStr as _, sync::Arc, time::Duration}
 
 use secrecy::ExposeSecret as _;
 use sqlx::{
-    ConnectOptions as _, PgPool,
+    ConnectOptions as _, Connection as _, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 use thiserror::Error;
-use tokio::{net::TcpListener, task::JoinHandle};
+use tokio::{net::TcpListener, task::JoinHandle, time::Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -32,14 +32,15 @@ use crate::{
         service::{ServicePolicy, StorageBoundary, WaveformService},
     },
     config::{
-        DeepgramSettings, ElevenLabsSettings, GeminiSettings, OpenAiSettings, ProviderSettings,
-        RuntimeEnvironment, Settings, SettingsError,
+        DatabaseSettings, DeepgramSettings, ElevenLabsSettings, GeminiSettings, OpenAiSettings,
+        ProviderSettings, RuntimeEnvironment, Settings, SettingsError,
     },
     domain::{
         idempotency::{IdempotencyLeaseId, RequestDigestKey},
         media::{BriefcaseOrigin, MediaSizeLimit},
     },
-    logging, shutdown,
+    logging,
+    shutdown::{self, Stopping},
 };
 
 use super::{
@@ -55,6 +56,7 @@ use super::{
         GeminiProvider, OpenAiConfig, OpenAiProvider, PROVIDER_RETRY_BASE_DELAY,
         ProviderHttpConfig, TransientRetry,
     },
+    shared_limits::SharedLimits,
     storage_proofs::StorageProofs,
     vault::Vault,
 };
@@ -62,9 +64,14 @@ use super::{
 const USER_AGENT: &str = concat!("silicon-waveform/", env!("CARGO_PKG_VERSION"));
 const STT_RESPONSE_LIMIT_BYTES: usize = 2 * 1_024 * 1_024;
 const PROVIDER_RESPONSE_OVERHEAD_BYTES: usize = 1_024 * 1_024;
-const CLEANUP_STOP_TIMEOUT: Duration = Duration::from_secs(1);
+/// What a stopping copy keeps for work that outlives its request (see `serve_until_shutdown`).
+const LAST_WORK_TIME: Duration = Duration::from_secs(15);
+/// Time for the last 503 answers to reach their callers.
+const LAST_ANSWERS_TIMEOUT: Duration = Duration::from_secs(1);
+const POOL_CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 const DATABASE_IDLE_TIMEOUT: Duration = Duration::from_mins(5);
 const DATABASE_MAX_LIFETIME: Duration = Duration::from_mins(30);
+const DATABASE_TEST_AFTER_IDLE: Duration = Duration::from_secs(5);
 const MAINTENANCE_INTERVAL: Duration = Duration::from_hours(1);
 /// The background account check asks about one batch of accounts this often.
 const ACCOUNT_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
@@ -94,6 +101,11 @@ pub enum RuntimeError {
     /// An embedded schema migration could not be applied.
     #[error("failed to migrate the PostgreSQL schema")]
     DatabaseMigration,
+    /// The database misses migrations this program needs.
+    #[error(
+        "the database is older than this program: migration {0} has not run. Run `waveform-api migrate` once, then start again"
+    )]
+    DatabaseTooOld(i64),
     /// Silicon Accounts settings could not be represented safely.
     #[error("failed to construct the Silicon Accounts client")]
     AccountsConfiguration,
@@ -111,6 +123,17 @@ pub enum RuntimeError {
     Server,
 }
 
+/// How the program was started.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Start {
+    /// `waveform-api serve`: one copy among several. The database is brought up to date by
+    /// `waveform-api migrate` before, not by each copy.
+    Pod,
+    /// The command without arguments: a single server that also migrates. The old way, kept
+    /// because the current server is started like this.
+    Single,
+}
+
 /// Loads environment configuration, initializes logging, and runs the API.
 ///
 /// A missing `.env` file is normal for deployed processes. A present but
@@ -120,14 +143,17 @@ pub enum RuntimeError {
 ///
 /// Returns a redacted [`RuntimeError`] when configuration, composition,
 /// migration, binding, or serving fails.
-pub async fn run_from_env() -> Result<(), RuntimeError> {
+pub async fn run_from_env(start: Start) -> Result<(), RuntimeError> {
     match dotenvy::dotenv() {
         Ok(_) => {}
         Err(error) if error.not_found() => {}
         Err(_) => return Err(RuntimeError::EnvironmentFile),
     }
 
-    let settings = Settings::from_env()?;
+    let settings = match start {
+        Start::Pod => Settings::from_env_for_pod()?,
+        Start::Single => Settings::from_env()?,
+    };
     logging::init(&settings).map_err(|_| RuntimeError::Logging)?;
     if !settings.obsolete_variables.is_empty() {
         tracing::warn!(
@@ -135,7 +161,7 @@ pub async fn run_from_env() -> Result<(), RuntimeError> {
             "these variables of earlier releases are no longer read; delete them"
         );
     }
-    run(settings).await
+    run(settings, start).await
 }
 
 /// Connects to PostgreSQL and applies the embedded migrations, for operator
@@ -144,30 +170,75 @@ pub async fn run_from_env() -> Result<(), RuntimeError> {
 /// # Errors
 ///
 /// Returns a redacted error when the database cannot be reached or migrated.
-pub async fn connect_and_migrate(settings: &Settings) -> Result<PgPool, RuntimeError> {
+pub async fn connect_and_migrate(settings: &DatabaseSettings) -> Result<PgPool, RuntimeError> {
     let pool = connect_database(settings).await?;
-    if sqlx::migrate!().run(&pool).await.is_err() {
-        close_pool(&pool, settings.server.shutdown_timeout).await;
+    if migrator().run(&pool).await.is_err() {
+        close_pool(&pool).await;
         return Err(RuntimeError::DatabaseMigration);
     }
     Ok(pool)
 }
 
-async fn run(settings: Settings) -> Result<(), RuntimeError> {
+/// The migrations of this version. A database a newer version already migrated is accepted:
+/// during an update both versions run side by side, and an older copy must be able to restart.
+fn migrator() -> sqlx::migrate::Migrator {
+    let mut migrator = sqlx::migrate!();
+    migrator.set_ignore_missing(true);
+    migrator
+}
+
+/// Puts the prerecorded speech into the database.
+///
+/// # Errors
+///
+/// Returns a redacted error when the database refuses it.
+pub async fn seed(pool: &PgPool) -> Result<(), RuntimeError> {
+    super::testing::seed_audio(pool)
+        .await
+        .map_err(|_| RuntimeError::DatabaseMigration)
+}
+
+/// Checks that every migration this version needs has run, and changes nothing.
+async fn require_current_schema(pool: &PgPool) -> Result<(), RuntimeError> {
+    let exists: bool = sqlx::query_scalar("SELECT to_regclass('_sqlx_migrations') IS NOT NULL")
+        .fetch_one(pool)
+        .await
+        .map_err(|_| RuntimeError::DatabaseConnection)?;
+    let applied: Vec<i64> = if exists {
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success")
+            .fetch_all(pool)
+            .await
+            .map_err(|_| RuntimeError::DatabaseConnection)?
+    } else {
+        Vec::new()
+    };
+    match migrator()
+        .iter()
+        .find(|migration| !applied.contains(&migration.version))
+    {
+        Some(missing) => Err(RuntimeError::DatabaseTooOld(missing.version)),
+        None => Ok(()),
+    }
+}
+
+async fn run(settings: Settings, start: Start) -> Result<(), RuntimeError> {
+    // Listens for the stop signal from here on: as process 1 of a container the program would
+    // otherwise miss one that arrives while it starts.
+    let stop = tokio::spawn(shutdown::signal());
     let provider_client = build_provider_client(&settings)?;
-    let pool = connect_database(&settings).await?;
-
-    if sqlx::migrate!().run(&pool).await.is_err() {
-        close_pool(&pool, settings.server.shutdown_timeout).await;
-        return Err(RuntimeError::DatabaseMigration);
-    }
-
-    if super::testing::seed_audio(&pool).await.is_err() {
-        close_pool(&pool, settings.server.shutdown_timeout).await;
-        return Err(RuntimeError::DatabaseMigration);
-    }
-    let result = compose_and_serve(&settings, provider_client, pool.clone()).await;
-    close_pool(&pool, settings.server.shutdown_timeout).await;
+    let pool = connect_database(&settings.database).await?;
+    let ready = match start {
+        Start::Pod => require_current_schema(&pool).await,
+        Start::Single => match migrator().run(&pool).await {
+            Ok(()) => seed(&pool).await,
+            Err(_) => Err(RuntimeError::DatabaseMigration),
+        },
+    };
+    let result = match ready {
+        Ok(()) => compose_and_serve(&settings, provider_client, pool.clone(), stop).await,
+        Err(error) => Err(error),
+    };
+    close_pool(&pool).await;
     result
 }
 
@@ -208,21 +279,30 @@ fn build_provider_client(settings: &Settings) -> Result<reqwest::Client, Runtime
         .map_err(|_| RuntimeError::ProviderClient)
 }
 
-async fn connect_database(settings: &Settings) -> Result<PgPool, RuntimeError> {
-    let statement_timeout = format!("{}ms", settings.database.statement_timeout.as_millis());
-    let options = PgConnectOptions::from_str(settings.database.url.expose_secret())
+async fn connect_database(settings: &DatabaseSettings) -> Result<PgPool, RuntimeError> {
+    let statement_timeout = format!("{}ms", settings.statement_timeout.as_millis());
+    let options = PgConnectOptions::from_str(settings.url.expose_secret())
         .map_err(|_| RuntimeError::DatabaseConfiguration)?
         .application_name("silicon-waveform")
         .options([("statement_timeout", statement_timeout)])
         .disable_statement_logging();
 
     PgPoolOptions::new()
-        .max_connections(settings.database.max_connections.get())
-        .min_connections(settings.database.min_connections)
-        .acquire_timeout(settings.database.acquire_timeout)
+        .max_connections(settings.max_connections.get())
+        .min_connections(settings.min_connections)
+        .acquire_timeout(settings.acquire_timeout)
         .idle_timeout(Some(DATABASE_IDLE_TIMEOUT))
         .max_lifetime(Some(DATABASE_MAX_LIFETIME))
-        .test_before_acquire(true)
+        // A connection is tested when it comes back, and again here only after a pause.
+        .test_before_acquire(false)
+        .before_acquire(|connection, about| {
+            Box::pin(async move {
+                if about.idle_for >= DATABASE_TEST_AFTER_IDLE {
+                    connection.ping().await?;
+                }
+                Ok(true)
+            })
+        })
         .connect_with(options)
         .await
         .map_err(|_| RuntimeError::DatabaseConnection)
@@ -233,6 +313,7 @@ async fn compose_and_serve(
     settings: &Settings,
     provider_client: reqwest::Client,
     pool: PgPool,
+    stop: JoinHandle<()>,
 ) -> Result<(), RuntimeError> {
     let provider_chains = build_provider_chains(
         &provider_client,
@@ -244,7 +325,7 @@ async fn compose_and_serve(
     let provider_chains_configured = configured_tts_providers > 0 && configured_stt_providers > 0;
 
     let gateway = Arc::new(
-        AccountsGateway::new(&settings.accounts)
+        AccountsGateway::new(&settings.accounts, SharedLimits::Postgres(pool.clone()))
             .map_err(|_| RuntimeError::AccountsConfiguration)?,
     );
     let directory = AccountDirectory::new(pool.clone(), gateway.clone());
@@ -300,6 +381,7 @@ async fn compose_and_serve(
         max_output_bytes: settings.audio.max_output_bytes,
         bitrate_kbps: settings.audio.bitrate_kbps,
         timeout: settings.audio.timeout,
+        max_processes: settings.audio.max_processes,
     }));
     let audio_port: Arc<dyn AudioNormalizer> = audio.clone();
 
@@ -343,7 +425,10 @@ async fn compose_and_serve(
         tracing::warn!(
             "WAVEFORM_SPEECH_FIXTURES is on: every speech request returns the prerecorded fixtures; no paid provider is called"
         );
-        crate::infrastructure::testing::database_provider_chains(&pool)
+        crate::infrastructure::testing::database_provider_chains(
+            &pool,
+            settings.public.speech_fixtures_delay,
+        )
     } else {
         (provider_chains.tts, provider_chains.stt)
     };
@@ -362,6 +447,7 @@ async fn compose_and_serve(
         policy,
     )
     .map_err(|_| RuntimeError::ServiceConfiguration)?
+    .with_media_memory(settings.limits.max_loaded_media_bytes)
     .with_voice_profiles(control.clone())
     .with_provider_orders(control.clone());
     if !settings.public.speech_fixtures {
@@ -375,29 +461,46 @@ async fn compose_and_serve(
         provider_chains_configured,
         DEPENDENCY_CONTRACTS_AVAILABLE,
     );
+    let stopping = Stopping::default();
     let state = ApiState::new(
         service,
         readiness,
         settings.server.tts_deadline,
         settings.server.stt_deadline,
     )
-    .with_control(control.clone());
+    .with_control(control.clone())
+    .with_stopping(stopping.clone());
     let application = crate::api::router(state, &settings.server);
     let listener = TcpListener::bind(settings.server.bind_addr)
         .await
         .map_err(|_| RuntimeError::Listener)?;
 
-    let cleanup_shutdown = CancellationToken::new();
-    let cleanup_task = spawn_cleanup(
-        idempotency,
-        held_audio,
-        cleanup_shutdown.clone(),
-        settings.idempotency.cleanup_interval,
-        settings.idempotency.cleanup_batch.get(),
-    );
-    let environment_cleanup_shutdown = CancellationToken::new();
-    let environment_cleanup_task =
-        spawn_maintenance(control.clone(), environment_cleanup_shutdown.clone());
+    let timers_stop = CancellationToken::new();
+    let mut timers = Vec::new();
+    if settings.server.timed_work {
+        timers.push(spawn_cleanup(
+            idempotency,
+            held_audio,
+            SharedLimits::Postgres(pool.clone()),
+            timers_stop.clone(),
+            settings.idempotency.cleanup_interval,
+            settings.idempotency.cleanup_batch.get(),
+        ));
+        timers.push(spawn_maintenance(control.clone(), timers_stop.clone()));
+    } else {
+        tracing::warn!(
+            "WAVEFORM_TIMED_WORK is off: this copy mails no reports, checks no accounts, deletes no expired rows and closes no old API versions"
+        );
+    }
+    timers.push({
+        let (gateway, stop) = (gateway.clone(), timers_stop.clone());
+        tokio::spawn(async move {
+            tokio::select! {
+                () = stop.cancelled() => {}
+                () = gateway.learn_keys() => {}
+            }
+        })
+    });
 
     tracing::info!(
         bind_address = %settings.server.bind_addr,
@@ -410,53 +513,91 @@ async fn compose_and_serve(
         listener,
         application,
         settings.server.shutdown_timeout,
-        cleanup_shutdown,
-        cleanup_task,
-        environment_cleanup_shutdown,
-        environment_cleanup_task,
+        settings.server.shutdown_delay,
+        Running {
+            stopping,
+            timers,
+            timers_stop,
+            stop,
+        },
     )
     .await
 }
 
+/// The parts of a running copy that stop one after the other.
+struct Running {
+    stopping: Stopping,
+    /// Timed work; `timers_stop` ends it.
+    timers: Vec<JoinHandle<()>>,
+    timers_stop: CancellationToken,
+    /// Resolves at SIGTERM or SIGINT.
+    stop: JoinHandle<()>,
+}
+
+/// Serves until the stop signal, then stops within `limit`:
+///
+/// 1. `/readyz` says 503 and timed work starts nothing new. Requests still work for `delay`, until
+///    the load balancer has moved on.
+/// 2. No new connections; running requests finish.
+/// 3. Shortly before the limit, speech that still runs answers 503 `service_restarting`.
+/// 4. Work that outlived its request ends: leases are released, files at a speech provider
+///    deleted, a mail on its way finished.
 async fn serve_until_shutdown(
     listener: TcpListener,
     application: axum::Router,
-    shutdown_timeout: Duration,
-    cleanup_shutdown: CancellationToken,
-    cleanup_task: JoinHandle<()>,
-    environment_cleanup_shutdown: CancellationToken,
-    environment_cleanup_task: JoinHandle<()>,
+    limit: Duration,
+    delay: Duration,
+    running: Running,
 ) -> Result<(), RuntimeError> {
-    let server_shutdown = CancellationToken::new();
-    let graceful_shutdown = server_shutdown.clone();
+    let close = CancellationToken::new();
+    let server = axum::serve(listener, application)
+        .with_graceful_shutdown(close.clone().cancelled_owned())
+        .into_future();
+    tokio::pin!(server);
 
-    let server_result = {
-        let server = axum::serve(listener, application)
-            .with_graceful_shutdown(graceful_shutdown.cancelled_owned())
-            .into_future();
-        tokio::pin!(server);
-
-        tokio::select! {
-            result = &mut server => result.map_err(|_| RuntimeError::Server),
-            () = shutdown::signal() => {
-                cleanup_shutdown.cancel();
-                environment_cleanup_shutdown.cancel();
-                server_shutdown.cancel();
-                if let Ok(result) = tokio::time::timeout(shutdown_timeout, &mut server).await {
-                    result.map_err(|_| RuntimeError::Server)
-                } else {
-                    tracing::warn!("HTTP graceful-shutdown deadline elapsed; dropping remaining connections");
-                    Ok(())
-                }
-            }
-        }
+    let mut ended = tokio::select! {
+        result = &mut server => Some(result),
+        _ = running.stop => None,
     };
+    let stop_at = Instant::now() + limit;
+    let requests_until = stop_at - last_work_time(limit);
+    running.stopping.drain();
+    running.timers_stop.cancel();
+    if ended.is_none() {
+        ended = tokio::time::timeout(delay, &mut server).await.ok();
+        close.cancel();
+    }
+    if ended.is_none() {
+        ended = tokio::time::timeout_at(requests_until, &mut server)
+            .await
+            .ok();
+    }
+    if ended.is_none() {
+        tracing::warn!("requests still run at the end of the time to stop; they answer 503 now");
+        running.stopping.interrupt();
+        ended = tokio::time::timeout(LAST_ANSWERS_TIMEOUT, &mut server)
+            .await
+            .ok();
+    }
+    if ended.is_none() {
+        tracing::warn!("some connections are still open; dropping them");
+    }
 
-    cleanup_shutdown.cancel();
-    environment_cleanup_shutdown.cancel();
-    stop_cleanup(cleanup_task).await;
-    stop_cleanup(environment_cleanup_task).await;
-    server_result
+    let last = stop_at.saturating_duration_since(Instant::now() + POOL_CLOSE_TIMEOUT);
+    if !crate::background::finish(last).await {
+        tracing::warn!("work after requests did not finish in the time to stop");
+    }
+    for timer in running.timers {
+        stop_timer(timer, stop_at - POOL_CLOSE_TIMEOUT).await;
+    }
+    tracing::info!("stopped");
+    ended.unwrap_or(Ok(())).map_err(|_| RuntimeError::Server)
+}
+
+/// The end of the time to stop that running requests cannot use: 15 seconds, or a third of a
+/// short limit.
+fn last_work_time(limit: Duration) -> Duration {
+    LAST_WORK_TIME.min(limit / 3)
 }
 
 /// Delivers queued bug reports every few seconds and retires deprecated API
@@ -513,7 +654,7 @@ async fn run_account_check(
         let report = tokio::select! {
             biased;
             () = shutdown.cancelled() => break,
-            report = control.sweep_accounts() => report,
+            report = control.check_accounts() => report,
         };
         match report {
             Ok(report) if report.purged > 0 || report.unknown > 0 || report.stopped => {
@@ -558,6 +699,7 @@ impl StorageAuthorityPort for NoStorageAuthority {
 fn spawn_cleanup(
     store: Arc<PostgresIdempotencyStore>,
     held_audio: PostgresHeldAudio,
+    limits: SharedLimits,
     shutdown: CancellationToken,
     interval: Duration,
     batch_size: u32,
@@ -587,26 +729,34 @@ fn spawn_cleanup(
                     } else {
                         tracing::warn!("held audio cleanup failed");
                     }
+                    if limits.delete_old().await.is_err() {
+                        tracing::warn!("cleanup of old limit counts failed");
+                    }
                 }
             }
         }
     })
 }
 
-async fn stop_cleanup(mut task: JoinHandle<()>) {
-    match tokio::time::timeout(CLEANUP_STOP_TIMEOUT, &mut task).await {
+async fn stop_timer(mut task: JoinHandle<()>, until: Instant) {
+    // Timers that end by themselves on the stop signal, but for the step they are in.
+    let until = until.max(Instant::now() + Duration::from_millis(100));
+    match tokio::time::timeout_at(until, &mut task).await {
         Ok(Ok(())) => {}
-        Ok(Err(_)) => tracing::error!("idempotency cleanup task terminated unexpectedly"),
+        Ok(Err(_)) => tracing::error!("a background task terminated unexpectedly"),
         Err(_) => {
             task.abort();
             let _join_result = task.await;
-            tracing::warn!("idempotency cleanup task exceeded its shutdown deadline");
+            tracing::warn!("a background task did not end in the time to stop");
         }
     }
 }
 
-async fn close_pool(pool: &PgPool, timeout: Duration) {
-    if tokio::time::timeout(timeout, pool.close()).await.is_err() {
+async fn close_pool(pool: &PgPool) {
+    if tokio::time::timeout(POOL_CLOSE_TIMEOUT, pool.close())
+        .await
+        .is_err()
+    {
         tracing::warn!("PostgreSQL pool close deadline elapsed");
     }
 }
@@ -820,6 +970,67 @@ fn lease_id_from(mut next: impl FnMut() -> Uuid) -> IdempotencyLeaseId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_time_to_stop_leaves_room_for_the_last_work() {
+        let left = |limit: u64| last_work_time(Duration::from_secs(limit)).as_secs();
+        assert_eq!(left(580), 15);
+        assert_eq!(left(30), 10);
+        assert!(left(1) < 1);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires WAVEFORM_TEST_DATABASE_URL"]
+    async fn a_copy_refuses_an_older_database_and_accepts_a_newer_one()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::control::tests::{database, database_with, drop_schema};
+        let newest = migrator()
+            .iter()
+            .map(|one| one.version)
+            .max()
+            .ok_or("none")?;
+        let (pool, schema) = database_with(Some(newest - 1)).await?;
+        assert!(matches!(
+            require_current_schema(&pool).await,
+            Err(RuntimeError::DatabaseTooOld(version)) if version == newest
+        ));
+        drop_schema(&pool, &schema).await?;
+
+        // A version after this one added a migration. This one still starts, both ways.
+        let (pool, schema) = database().await?;
+        sqlx::query("INSERT INTO _sqlx_migrations(version, description, success, checksum, execution_time) VALUES ($1, 'later', true, '\\x00', 0)")
+            .bind(newest + 1)
+            .execute(&pool)
+            .await?;
+        require_current_schema(&pool).await?;
+        migrator().run(&pool).await?;
+        drop_schema(&pool, &schema).await
+    }
+
+    #[tokio::test]
+    #[ignore = "requires WAVEFORM_TEST_DATABASE_URL"]
+    async fn a_connection_that_broke_during_a_pause_is_replaced()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let url = std::env::var("WAVEFORM_TEST_DATABASE_URL")?;
+        let pool = connect_database(&DatabaseSettings {
+            url: url.clone().into(),
+            max_connections: std::num::NonZeroU32::MIN,
+            min_connections: 0,
+            acquire_timeout: Duration::from_secs(5),
+            statement_timeout: Duration::from_secs(5),
+        })
+        .await?;
+        let connection = || sqlx::query_scalar::<_, i32>("SELECT pg_backend_pid()");
+        let broken = connection().fetch_one(&pool).await?;
+        sqlx::query("SELECT pg_terminate_backend($1)")
+            .bind(broken)
+            .execute(&PgPool::connect(&url).await?)
+            .await?;
+        tokio::time::sleep(DATABASE_TEST_AFTER_IDLE).await;
+        assert_ne!(connection().fetch_one(&pool).await?, broken);
+        Ok(())
+    }
+
     use crate::domain::provider::{ProviderName, STT_PROVIDER_CHAIN, TTS_PROVIDER_CHAIN};
 
     #[test]

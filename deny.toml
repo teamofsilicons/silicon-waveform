@@ -29,4 +29,6 @@ ignore = true
 
 [sources]
 unknown-git = "deny"
+# silicon-accounts-client 0.10.0 until it is on crates.io.
+allow-git = ["https://github.com/teamofsilicons/silicon-accounts"]
 unknown-registry = "deny"

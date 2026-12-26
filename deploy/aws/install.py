@@ -5,7 +5,6 @@ import base64
 import json
 import os
 from pathlib import Path
-import secrets
 import shlex
 import subprocess
 import time
@@ -16,7 +15,6 @@ import urllib.request
 p = argparse.ArgumentParser()
 p.add_argument('--secret-arn', required=True)
 p.add_argument('--image', required=True)
-p.add_argument('--frontend-image', help='Frontend image; retain the installed image when omitted')
 p.add_argument('--backup-bucket', required=True)
 p.add_argument('--region', default='us-east-1')
 p.add_argument('--start-api', action='store_true')
@@ -69,11 +67,11 @@ env.update({
     'WAVEFORM_BIND_ADDR': '0.0.0.0:8080',
     'WAVEFORM_DATABASE_URL': 'postgres://waveform:' + urllib.parse.quote(secret['WAVEFORM_POSTGRES_PASSWORD'], safe='') + '@postgres/waveform?sslmode=verify-full&sslrootcert=/etc/waveform/db-ca.crt',
     'WAVEFORM_DATABASE_MAX_CONNECTIONS': '8',
-    'ACCOUNTS_URL': 'https://accounts.teamofsilicons.com',
+    'SILICON_ACCOUNTS_BACKEND_URL': 'https://backend.accounts.teamofsilicons.com',
     'WAVEFORM_APP_ID': 'waveform',
-    'WAVEFORM_PUBLIC_URL': 'https://backend.waveform.teamofsilicons.com',
-    'WAVEFORM_BRIEFCASE_BASE_URL': 'https://backend.briefcase.teamofsilicons.com',
-    'WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN': 'https://briefcase.teamofsilicons.com',
+    'SILICON_WAVEFORM_BACKEND_URL': 'https://backend.waveform.teamofsilicons.com',
+    'SILICON_BRIEFCASE_BACKEND_URL': 'https://backend.briefcase.teamofsilicons.com',
+    'SILICON_BRIEFCASE_URL': 'https://briefcase.teamofsilicons.com',
     'WAVEFORM_BRIEFCASE_APP_ID': 'briefcase',
     'WAVEFORM_BRIEFCASE_APP_FOLDER': 'apps/waveform',
     'WAVEFORM_REQUIRE_FULL_PROVIDER_CHAIN': 'true',
@@ -126,7 +124,6 @@ write(init, f"CREATE ROLE waveform LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PAS
 os.chown(init, 999, 999)
 write(config/'pg_hba.conf', 'local all all trust\nhostssl all all 0.0.0.0/0 scram-sha-256\nhostnossl all all 0.0.0.0/0 reject\n', 0o644)
 previous_images = json.loads((config/'images.json').read_text()) if (config/'images.json').exists() else {}
-frontend_image = a.frontend_image or previous_images.get('frontend')
 proxy_config = '''backend.waveform.teamofsilicons.com {
     encode zstd gzip
     header {
@@ -135,18 +132,6 @@ proxy_config = '''backend.waveform.teamofsilicons.com {
         -Server
     }
     reverse_proxy waveform-api:8080
-}
-'''
-if frontend_image:
-    proxy_config += '''
-waveform.teamofsilicons.com {
-    encode zstd gzip
-    header {
-        Strict-Transport-Security "max-age=31536000"
-        X-Content-Type-Options nosniff
-        -Server
-    }
-    reverse_proxy waveform-frontend:4325
 }
 '''
 maintenance_config = proxy_config.replace('reverse_proxy waveform-api:8080', 'header Retry-After 120\n    respond \"Service temporarily unavailable\" 503')
@@ -162,8 +147,6 @@ credential=run(['aws','ecr','get-login-password','--region',a.region],capture_ou
 run(['docker','login','--username','AWS','--password-stdin',registry],input=credential,text=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 pinned={}
 images = [('api',a.image),('postgres',previous_images.get('postgres','postgres:17-bookworm')),('proxy',previous_images.get('proxy','caddy:2-alpine'))]
-if frontend_image:
-    images.append(('frontend',frontend_image))
 for name, image in images:
     run(['docker','pull',image],stdout=subprocess.DEVNULL)
     digests=json.loads(run(['docker','image','inspect',image,'--format','{{json .RepoDigests}}'],capture_output=True,text=True).stdout)
@@ -195,28 +178,6 @@ commands={
      '-v',str(config/'Caddyfile')+':/etc/caddy/Caddyfile:ro','-v',str(data/'caddy-data')+':/data',
      '-v',str(data/'caddy-config')+':/config',*common,pinned['proxy']],
 }
-if frontend_image:
-    state = Path('/var/lib/waveform-browser-sessions')
-    state.mkdir(exist_ok=True, mode=0o700)
-    state.chmod(0o700)
-    os.chown(state, 1000, 1000)
-    # Encrypted refresh state persists on the host. Secrets reach the website through --env-file;
-    # SESSION_SECRET is generated once and kept (a new one signs every browser out).
-    web_env = {}
-    if (config/'web.env').exists():
-        web_env = dict(line.split('=', 1) for line in (config/'web.env').read_text().splitlines() if '=' in line)
-    web_env['APP_SECRET'] = env['WAVEFORM_APP_SECRET']
-    web_env.setdefault('SESSION_SECRET', secrets.token_urlsafe(48))
-    write(config/'web.env', env_text(web_env))
-    commands['frontend'] = ['docker','run','--name','waveform-frontend','--memory','256m',
-        '--read-only','--cap-drop','ALL','--pids-limit','128',
-        '--tmpfs','/tmp:rw,nosuid,noexec,size=16m','--tmpfs','/app/.next/cache:rw,nosuid,noexec,size=64m',
-        '--mount','type=bind,src=/var/lib/waveform-browser-sessions,dst=/var/lib/browser-sessions','-e','REFRESH_STATE_PATH=/var/lib/browser-sessions/state.sqlite',
-        '--env-file',str(config/'web.env'),
-        '-e','NODE_ENV=production','-e','PORT=4325','-e','HOSTNAME=0.0.0.0','-e','APP_ID=waveform',
-        '-e','ACCOUNTS_URL='+env['ACCOUNTS_URL'],
-        '-e','APP_API_URL=https://backend.waveform.teamofsilicons.com',
-        '-e','PUBLIC_URL=https://waveform.teamofsilicons.com',*common,pinned['frontend']]
 for name,command in commands.items():
     unit=f'''[Unit]
 Description=Waveform {name}
@@ -256,7 +217,7 @@ if a.start_api:
     # Reject invalid app credentials before reporting the public API ready: Silicon Accounts answers an unknown
     # token with exactly {"active": false} when Waveform's credentials are right, and 401 when they are not.
     encoded=base64.b64encode((env['WAVEFORM_APP_ID']+':'+env['WAVEFORM_APP_SECRET']).encode()).decode()
-    accounts_api=env.get('ACCOUNTS_API_URL') or env['ACCOUNTS_URL']
+    accounts_api=env['SILICON_ACCOUNTS_BACKEND_URL']
     request=urllib.request.Request(accounts_api.rstrip('/')+'/v1/oauth/introspect',data=urllib.parse.urlencode({'token':'waveform-deploy-preflight'}).encode(),headers={'authorization':'Basic '+encoded,'content-type':'application/x-www-form-urlencoded'})
     try:
         with urllib.request.urlopen(request,timeout=20) as response:
@@ -278,19 +239,6 @@ if a.start_api:
             break
         time.sleep(2)
     if not ready:raise SystemExit('API did not become ready; public endpoint remains unavailable')
-    if frontend_image:
-        run(['systemctl','enable','waveform-frontend'])
-        run(['systemctl','restart','waveform-frontend'])
-        frontend_ready = False
-        for _ in range(30):
-            probe = subprocess.run(['docker','exec','waveform-proxy','wget','-T','3','-q','-O','/dev/null',
-                'http://waveform-frontend:4325/auth/session'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-            if probe.returncode == 0:
-                frontend_ready = True
-                break
-            time.sleep(2)
-        if not frontend_ready:
-            raise SystemExit('Frontend did not become ready; proxy activation stopped')
     write(config/'Caddyfile',proxy_config,0o644)
     run(['docker','exec','waveform-proxy','caddy','reload','--config','/etc/caddy/Caddyfile','--adapter','caddyfile'],stdout=subprocess.DEVNULL)
     run(['systemctl','start','waveform-backup.timer'])

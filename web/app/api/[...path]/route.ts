@@ -1,9 +1,9 @@
 /**
- * /api/* → {APP_API_URL}/*: the API proxy. The browser calls this origin with its sealed session cookie; this handler
+ * /api/* → {this app's backend}/*: the API proxy. The browser calls this origin with its sealed session cookie; this handler
  * unseals it, refreshes the access token only when it has under 30 seconds left (the browser's session keeper and page
  * loads refresh well before that), and forwards the request to the app's service with `Authorization: Bearer`:
  *
- *   method, path and query exactly as sent (`/api/v1/items?q=x` → `{APP_API_URL}/v1/items?q=x`), the body streamed,
+ *   method, path and query exactly as sent (`/api/v1/items?q=x` → `{SILICON_WAVEFORM_BACKEND_URL}/v1/items?q=x`), the body streamed,
  *   and only the headers in lib/server/forward.ts (cookies and the browser's own Authorization never leave this site).
  *
  * The answer comes back streamed with its status and an allowlist of headers, marked private and no-store. A 401 from
@@ -18,6 +18,8 @@ import { json, misconfigured } from "@/lib/server/responses";
 import { clearSession, clientHeaders, errorBody, readSession, sameOriginProblem, writeSession } from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
+/** Vercel stops a function after this many seconds; speech may take as long as UPSTREAM_TIMEOUT_MS. */
+export const maxDuration = 300;
 
 const PREFIX = "/api/";
 /** A slow upload or report may take a while; nothing waits forever. */

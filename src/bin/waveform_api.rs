@@ -9,13 +9,20 @@
 
 use std::process::ExitCode;
 
-use silicon_waveform::{config::Settings, infrastructure::runtime, operator};
+use silicon_waveform::{
+    config::{DatabaseSettings, Settings},
+    infrastructure::runtime,
+    operator,
+};
 
 const HELP: &str = "waveform-api: the Waveform speech service and its operator commands.
 
 USAGE:
-    waveform-api                      Serve the API (configuration from the environment and .env)
-    waveform-api migrate              Apply the database migrations and exit
+    waveform-api serve                Serve the API as one of any number of copies (configuration from the
+                                      environment and .env). Changes nothing in the database's structure
+                                      and stops when `migrate` has not run yet.
+    waveform-api migrate              Bring the database up to date for this version and exit
+    waveform-api                      The old way: `migrate` and serve in one, for a single server
     waveform-api link-identities --file <mapping.csv> [--dry-run] [--merge] [--relink]
                                       Re-key IAM-era data to Silicon Accounts at cutover.
                                       The file has rows `iam_principal_id,accounts_uuid`.
@@ -31,18 +38,24 @@ WAVEFORM_ENCRYPTION_KEY to re-seal saved provider keys, …).";
 async fn main() -> ExitCode {
     let arguments = std::env::args().skip(1).collect::<Vec<_>>();
     match arguments.first().map(String::as_str) {
-        None => match runtime::run_from_env().await {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("waveform-api terminated: {error}");
-                ExitCode::FAILURE
-            }
-        },
+        None => ended(runtime::run_from_env(runtime::Start::Single).await),
+        Some("serve") if arguments.len() == 1 => {
+            ended(runtime::run_from_env(runtime::Start::Pod).await)
+        }
         Some("--help" | "-h" | "help") => {
             println!("{HELP}");
             ExitCode::SUCCESS
         }
-        Some("migrate") => with_pool(|_settings, _pool| async { Ok(ExitCode::SUCCESS) }).await,
+        Some("migrate") => match migrate().await {
+            Ok(()) => {
+                println!("The database is up to date for this version.");
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("waveform-api: {message}");
+                ExitCode::FAILURE
+            }
+        },
         Some("link-identities") => link_identities(&arguments[1..]).await,
         Some("contracts") => contracts(&arguments[1..]).await,
         Some(other) => {
@@ -50,6 +63,28 @@ async fn main() -> ExitCode {
             ExitCode::from(64)
         }
     }
+}
+
+fn ended(result: Result<(), runtime::RuntimeError>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("waveform-api terminated: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Needs only the database's settings, so the step that runs it gets no other secret.
+async fn migrate() -> Result<(), String> {
+    let _ = dotenvy::dotenv();
+    let settings = DatabaseSettings::from_env().map_err(|error| error.to_string())?;
+    let pool = runtime::connect_and_migrate(&settings)
+        .await
+        .map_err(|error| error.to_string())?;
+    let seeded = runtime::seed(&pool).await;
+    pool.close().await;
+    seeded.map_err(|error| error.to_string())
 }
 
 async fn with_pool<F, Fut>(action: F) -> ExitCode
@@ -65,7 +100,7 @@ where
             return ExitCode::FAILURE;
         }
     };
-    let pool = match runtime::connect_and_migrate(&settings).await {
+    let pool = match runtime::connect_and_migrate(&settings.database).await {
         Ok(pool) => pool,
         Err(error) => {
             eprintln!("waveform-api: {error}");
@@ -129,9 +164,11 @@ async fn link_identities(arguments: &[String]) -> ExitCode {
             .map(silicon_waveform::infrastructure::vault::Vault::new)
             .transpose()
             .map_err(|error| format!("WAVEFORM_ENCRYPTION_KEY: {error}"))?;
-        let gateway =
-            silicon_waveform::infrastructure::accounts::AccountsGateway::new(&settings.accounts)
-                .map_err(str::to_owned)?;
+        let gateway = silicon_waveform::infrastructure::accounts::AccountsGateway::new(
+            &settings.accounts,
+            silicon_waveform::infrastructure::shared_limits::SharedLimits::Postgres(pool.clone()),
+        )
+        .map_err(str::to_owned)?;
         operator::verify_mapping_accounts(&pool, &gateway, &rows).await?;
         let report = operator::link_identities(&pool, vault.as_ref(), &rows, options)
             .await

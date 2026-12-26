@@ -17,13 +17,15 @@ development Silicon Accounts with deterministic speech fixtures, follow [testing
 
 The backend is a Rust library and an API process. The client is a stateless Rust library; the CLI owns local sign-ins
 and is built only on the client, so it has no feature the client lacks. Silicon Apps installs and updates the CLI.
-Database migrations are forward-only and applied at startup (or with `waveform-api migrate`). Never edit
+Database migrations are forward-only and applied with `waveform-api migrate` (or at startup without a command). They
+only add: the version before is still running at that moment. What several copies share is in PostgreSQL, never in a
+copy's memory ([pods](../deploy/pods/README.md)). Never edit
 `UNDERSTANDING.md`: it is the Carbon-owned requirements source.
 
 ## Integration requirements
 
 - **Identity is Silicon Accounts.** Verify access tokens with `silicon-accounts-client` (EdDSA, `aud` = `waveform`,
-  `iss` = `ACCOUNTS_URL`); never accept a token another app received. Key everything on the account `uuid` (short,
+  `iss` = the issuer of the configured Silicon Accounts); never accept a token another app received. Key everything on the account `uuid` (short,
   case-sensitive text) and show the current `c:`/`si:` id.
 - **Whose data.** Everything belongs to the account that made it. A Carbon may read and manage the settings and history
   of the Silicons it looks after, but nobody runs speech as another account.

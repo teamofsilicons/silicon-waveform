@@ -46,11 +46,7 @@ fn map_provider_error(provider: ProviderName, error: ProviderError) -> DomainPro
 }
 
 fn audio_artifact(bytes: bytes::Bytes, media_type: &str) -> Result<AudioArtifact, ProviderError> {
-    let essence = media_type
-        .split(';')
-        .next()
-        .map(str::trim)
-        .unwrap_or_default();
+    let essence = media_type.split(';').next().map_or_default(str::trim);
     let format = if essence.eq_ignore_ascii_case("audio/mpeg")
         || essence.eq_ignore_ascii_case("audio/mp3")
     {

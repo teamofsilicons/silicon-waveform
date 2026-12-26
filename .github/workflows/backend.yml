@@ -1,0 +1,167 @@
+name: Backend
+# Every change of the backend: its Rust tests, then the finished image with deploy/pods/test.sh. It publishes nothing and
+# holds no secret. It always starts, so that `main` can require it, and ends green at once when the backend did not change.
+# The checks of the command line, the client and the website are in ci.yml.
+# The shared deploy workflow builds and tests first, then deploys only when SILICON_DEPLOYS is on.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency: # a new push to a pull request stops its older run; on main every push is tested to the end
+  group: backend-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  changed:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.look.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: look
+        env:
+          BEFORE: ${{ github.event.before }}
+        # `[^d]$` leaves out the .md files.
+        run: >-
+          bash .github/changed.sh backend
+          '^((src|migrations|tests|deploy/pods)/.*[^d]$|(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|Dockerfile|\.dockerignore|compose\.yaml|deploy/pod\.yaml)$|scripts/.*(uuid|briefcase).*\.py$|\.github/(changed\.sh|workflows/backend\.yml)$)'
+  rust:
+    name: Rust tests and lint
+    needs: changed
+    if: needs.changed.outputs.backend == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: waveform
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5469:5432']
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U waveform" --health-interval 2s --health-retries 30
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      WAVEFORM_TEST_DATABASE_URL: postgres://waveform@127.0.0.1:5469/waveform
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pinned Rust toolchain
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Install FFmpeg for the tests
+        run: sudo apt-get update -qq && sudo apt-get install --yes -qq ffmpeg > /dev/null
+      - name: Test the backend
+        run: cargo test --locked --all-targets --all-features --no-fail-fast 2>&1 | tee -a log.txt
+      - name: Test the backend with Postgres
+        run: |
+          cargo test --locked --lib --no-fail-fast -- --ignored --test-threads=1 2>&1 | tee -a log.txt
+          cargo test --locked --test postgres_idempotency -- --ignored --test-threads=1 2>&1 | tee -a log.txt
+          python3 scripts/test_uuid_backfill.py
+      # Afterwards, so that a style message never hides whether the tests pass.
+      - name: Lint
+        if: success() || failure()
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings 2>&1 | tee -a log.txt
+      - name: Show on the pull request what failed
+        if: failure()
+        run: echo "::error::$(grep -hA9 -E '^(error|warning)|panicked at|^test .*FAILED' log.txt | tail -c 5000 | tr '\n' '~' | sed 's/~/%0A/g')"
+  image:
+    name: Image
+    needs: changed
+    if: needs.changed.outputs.backend == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image
+        run: |
+          docker build -t waveform-pods .
+          docker save waveform-pods | zstd -T0 -3 -o image.tar.zst
+          ls -lh image.tar.zst
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: image.tar.zst
+          compression-level: 0
+          retention-days: 1
+  copies:
+    name: Backend tests against the image
+    needs: image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+      - run: zstd -dc image.tar.zst | docker load
+      - run: bash deploy/pods/test.sh waveform-pods
+      - name: compose.yaml starts Postgres and Waveform with nothing else
+        if: success() || failure()
+        env:
+          SILICON_ACCOUNTS_BACKEND_URL: http://accounts.localhost:9 # nobody answers there, and it starts all the same
+        run: |
+          docker tag waveform-pods silicon-waveform-waveform
+          docker compose up --detach --no-build
+          for _ in $(seq 60); do curl -fsS http://127.0.0.1:8080/readyz && exit 0; sleep 1; done
+          echo "::error::compose: $(docker compose logs waveform | tail -20 | tr '\n' '~' | sed 's/~/%0A/g')"
+          exit 1
+  measure: # only for a push to a pull request that has the label "measure"
+    name: Measure one copy
+    if: contains(github.event.pull_request.labels.*.name, 'measure')
+    needs: image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: image
+      - run: zstd -dc image.tar.zst | docker load
+      - name: Measure the push before this one, because another computer would give other numbers
+        if: github.event.action == 'synchronize'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git fetch --quiet --depth 1 origin "$BEFORE" && git worktree add ../before FETCH_HEAD
+          docker build --quiet -t waveform-before ../before
+          bash deploy/pods/measure.sh waveform-before quick | tee before.txt
+          echo "::notice::Before: $(tr '\n' '~' < before.txt | sed 's/~/%0A/g')"
+      - run: |
+          bash deploy/pods/measure.sh waveform-pods | tee result.txt
+          echo "::notice::$(tail -70 result.txt | tr '\n' '~' | sed 's/~/%0A/g')"
+  passed: # the one check for `main` to require: a job that was skipped because another failed counts as passed on GitHub
+    name: Backend checks
+    needs: [changed, rust, image, copies]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+  deploy:
+    name: Deploy
+    needs: [changed, rust, image, copies]
+    if: ${{ needs.changed.outputs.backend == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: backend-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      statuses: read
+    uses: teamofsilicons/silicon-infrastructure/.github/workflows/deploy.yml@main
+    secrets:
+      aws_account: ${{ secrets.SILICON_AWS_ACCOUNT }}

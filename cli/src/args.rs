@@ -4,6 +4,18 @@
 use clap::{Args as ClapArgs, Parser, Subcommand};
 use std::path::PathBuf;
 
+use crate::addresses::Backend;
+
+/// The help of an address option: what it is and everywhere it can be set, in order.
+fn address_help(what: &str, backend: Backend) -> String {
+    format!(
+        "{what} (https, or http for this machine only) [env: {}] [saved: waveform config {}] [default: {}]",
+        backend.variable(),
+        backend.setting(),
+        backend.default_url()
+    )
+}
+
 const AFTER_HELP: &str = "\
 Start here:
   waveform login                                   Carbon: approve a code in the browser
@@ -34,24 +46,20 @@ Rust package: https://crates.io/crates/silicon-waveform-client";
     after_long_help = include_str!("../README.md")
 )]
 pub struct Args {
-    /// Waveform API origin (https, or http for this machine only).
     #[arg(
         long,
         global = true,
-        env = "WAVEFORM_URL",
-        default_value = silicon_waveform_client::DEFAULT_API_URL,
-        value_name = "URL"
+        value_name = "URL",
+        help = address_help("Waveform backend", Backend::Waveform)
     )]
-    pub url: String,
-    /// Silicon Accounts origin used to sign in and refresh (https, or http for this machine only).
+    pub waveform_backend_url: Option<String>,
     #[arg(
         long,
         global = true,
-        env = "ACCOUNTS_URL",
-        default_value = silicon_waveform_client::DEFAULT_ACCOUNTS_URL,
-        value_name = "URL"
+        value_name = "URL",
+        help = address_help("Silicon Accounts backend, used to sign in and refresh", Backend::Accounts)
     )]
-    pub accounts_url: String,
+    pub accounts_backend_url: Option<String>,
     /// Which saved sign-in to use. Keep one profile per account on a shared machine.
     #[arg(
         long,
@@ -436,6 +444,16 @@ pub struct ConfigArgs {
     pub command: ConfigCommand,
 }
 
+#[derive(ClapArgs, Debug)]
+pub struct AddressArgs {
+    /// The backend's address (https, or http for this machine only).
+    #[arg(value_name = "URL", required_unless_present = "default")]
+    pub address: Option<String>,
+    /// Forget the saved address and use the default again.
+    #[arg(long, conflicts_with = "address")]
+    pub default: bool,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum ConfigCommand {
     /// Show the effective settings: state directory, URLs, profile.
@@ -445,6 +463,21 @@ pub enum ConfigCommand {
         /// An existing directory.
         location: PathBuf,
     },
+    /// Save the Silicon Accounts backend this machine signs in at.
+    ///
+    /// A sign-in belongs to one Silicon Accounts, so sign in again after changing it. A flag or an
+    /// environment variable still wins over the saved address.
+    #[command(
+        after_help = "Examples:\n  waveform config accounts-backend-url https://backend.accounts.example.com\n  waveform config accounts-backend-url --default"
+    )]
+    AccountsBackendUrl(AddressArgs),
+    /// Save the Waveform backend this machine calls.
+    ///
+    /// A flag or an environment variable still wins over the saved address.
+    #[command(
+        after_help = "Examples:\n  waveform config waveform-backend-url https://backend.waveform.example.com\n  waveform config waveform-backend-url --default"
+    )]
+    WaveformBackendUrl(AddressArgs),
     /// Retired: Waveform records no telemetry. Accepted so older scripts keep working; does nothing.
     #[command(hide = true)]
     Telemetry {

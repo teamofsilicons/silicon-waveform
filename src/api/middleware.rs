@@ -19,12 +19,17 @@ use tokio::sync::Semaphore;
 use tracing::Instrument as _;
 
 use super::{error::ApiError, headers};
+use crate::shutdown::Stopping;
 
 const REQUEST_ID_HEADER: &str = "x-request-id";
 const TTS_PATH: &str = "/api/v1/tts";
 const STT_PATH: &str = "/api/v1/stt";
 const LIVENESS_PATH: &str = "/health/live";
 const READINESS_PATH: &str = "/health/ready";
+/// Asked every few seconds by Kubernetes. `/readyz` limits itself (see `DatabaseProbe`), so
+/// neither waits for a free place among the requests.
+const HEALTHZ_PATH: &str = "/healthz";
+const READYZ_PATH: &str = "/readyz";
 
 /// Whole-request limits applied outside admission control.
 ///
@@ -58,7 +63,7 @@ impl RequestDeadlines {
 
     fn for_path(self, path: &str) -> Option<Duration> {
         match path {
-            LIVENESS_PATH => None,
+            LIVENESS_PATH | HEALTHZ_PATH => None,
             TTS_PATH => Some(self.tts.saturating_add(self.transport_allowance)),
             STT_PATH => Some(self.stt.saturating_add(self.transport_allowance)),
             _ => Some(self.other),
@@ -136,15 +141,34 @@ pub async fn trace_request(request: Request<Body>, next: Next) -> Response {
     async move {
         let response = next.run(request).await;
         let latency_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
-        tracing::info!(
-            status = response.status().as_u16(),
-            latency_ms,
-            "HTTP request completed"
-        );
+        let status = response.status().as_u16();
+        // A probe that finds everything fine is not worth a line every few seconds.
+        if response.status().is_success() && matches!(route.as_str(), HEALTHZ_PATH | READYZ_PATH) {
+            tracing::debug!(status, latency_ms, "HTTP request completed");
+        } else {
+            tracing::info!(status, latency_ms, "HTTP request completed");
+        }
         response
     }
     .instrument(span)
     .await
+}
+
+/// While this copy stops, each answer also ends its connection, so that callers which keep
+/// connections open move on to another copy before this one closes them.
+pub async fn close_when_stopping(
+    State(stopping): State<Stopping>,
+    request: Request<Body>,
+    next: Next,
+) -> Response {
+    let http1 = request.version() <= http::Version::HTTP_11;
+    let mut response = next.run(request).await;
+    if http1 && stopping.is_draining() {
+        response
+            .headers_mut()
+            .insert(http::header::CONNECTION, HeaderValue::from_static("close"));
+    }
+    response
 }
 
 /// Converts handler panics into a content-free error envelope.
@@ -199,7 +223,7 @@ pub async fn admission(
 
 fn admission_class(path: &str) -> AdmissionClass {
     match path {
-        LIVENESS_PATH => AdmissionClass::Bypass,
+        LIVENESS_PATH | HEALTHZ_PATH | READYZ_PATH => AdmissionClass::Bypass,
         READINESS_PATH => AdmissionClass::Readiness,
         _ => AdmissionClass::Public,
     }
@@ -221,6 +245,8 @@ mod tests {
     fn operational_routes_do_not_share_the_public_speech_budget() {
         assert_eq!(admission_class("/health/live"), AdmissionClass::Bypass);
         assert_eq!(admission_class("/health/ready"), AdmissionClass::Readiness);
+        assert_eq!(admission_class("/healthz"), AdmissionClass::Bypass);
+        assert_eq!(admission_class("/readyz"), AdmissionClass::Bypass);
         assert_eq!(admission_class("/api/v1/tts"), AdmissionClass::Public);
     }
 

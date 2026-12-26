@@ -1,0 +1,65 @@
+# What the Waveform backend needs from the infrastructure. How it works: deploy/pods/README.md
+name: waveform
+group: app
+host: backend.waveform.teamofsilicons.com
+serve: ["/server", "serve"]
+migrate: ["/server", "migrate"]
+port: 8080
+needs:
+  postgres: true
+  files: []                # audio that Briefcase cannot take is in Postgres, for a day
+  valkey: false            # Postgres does it all
+  other: []
+env:                       # the image already sets the environment, the port, JSON logs, two threads and FFmpeg's place
+  SILICON_WAVEFORM_BACKEND_URL: This backend's own address, for links to the audio it keeps
+  SILICON_ACCOUNTS_BACKEND_URL: Where Accounts answers
+  SILICON_BRIEFCASE_BACKEND_URL: Where Briefcase answers
+  SILICON_BRIEFCASE_URL: The address that links to files in Briefcase begin with
+  WAVEFORM_APP_ID: The app ID of Waveform in Accounts
+  WAVEFORM_PROOF_ISSUERS: Which other apps may ask for speech for an account. Empty means none, as on today's server
+  WAVEFORM_DATABASE_MAX_CONNECTIONS: The most database connections of one copy
+  WAVEFORM_TIMED_WORK: Set to false, it switches off mails, the account check and deleting expired rows. For practice copies of live data
+  WAVEFORM_LOG_FILTER: How much it writes to the log
+secrets:
+  - WAVEFORM_DATABASE_URL  # ends with ?sslmode=verify-full&sslrootcert=/certificates/rds.pem
+  - WAVEFORM_APP_SECRET
+  - WAVEFORM_ACCOUNTS_WEBHOOK_SECRET
+  - WAVEFORM_ACCOUNTS_WEBHOOK_SECRET_PREVIOUS   # only while the secret above is being changed
+  - WAVEFORM_ENCRYPTION_KEY
+  - WAVEFORM_IDEMPOTENCY_DIGEST_KEY
+  - WAVEFORM_GEMINI_API_KEY
+  - WAVEFORM_ELEVENLABS_API_KEY
+  - WAVEFORM_OPENAI_API_KEY
+  - WAVEFORM_DEEPGRAM_API_KEY
+  - WAVEFORM_POSTMARK_TOKEN                     # without it, bug reports are refused
+migrate_secrets: [WAVEFORM_DATABASE_URL]        # the migrate command needs no other
+optional:                  # it starts without these. All other settings of .env.example have a default too
+  - SILICON_WAVEFORM_BACKEND_URL
+  - SILICON_ACCOUNTS_BACKEND_URL
+  - SILICON_BRIEFCASE_BACKEND_URL
+  - SILICON_BRIEFCASE_URL
+  - WAVEFORM_APP_ID
+  - WAVEFORM_PROOF_ISSUERS
+  - WAVEFORM_DATABASE_MAX_CONNECTIONS
+  - WAVEFORM_TIMED_WORK
+  - WAVEFORM_LOG_FILTER
+  - WAVEFORM_ACCOUNTS_WEBHOOK_SECRET_PREVIOUS
+  - WAVEFORM_POSTMARK_TOKEN
+practice_stand_ins:        # made-up values are fine, but three have to look right:
+  - WAVEFORM_ENCRYPTION_KEY                     # 64 characters from 0-9 and a-f
+  - WAVEFORM_ACCOUNTS_WEBHOOK_SECRET            # begins with whsec_
+  - WAVEFORM_APP_SECRET                         # at least 32 characters
+  - WAVEFORM_POSTMARK_TOKEN
+  - WAVEFORM_GEMINI_API_KEY
+  - WAVEFORM_ELEVENLABS_API_KEY
+  - WAVEFORM_OPENAI_API_KEY
+  - WAVEFORM_DEEPGRAM_API_KEY
+calls: [accounts, briefcase]                    # and Gemini, ElevenLabs, OpenAI, Deepgram and Postmark outside
+size: { cpu: 100m, memory: 128Mi, memory_limit: 1Gi, tmp: 16Mi }
+scale: { min: 1, max: 6, cpu_percent: 70 }
+max_request_mb: 1          # text and links only; audio comes from Briefcase
+max_request_seconds: 605   # a long recording may take the speech providers ten minutes
+stop_seconds: 600          # so that running requests can finish; they are paid for already
+live_connections: false
+jobs: []                   # timed work runs inside the server, shared by all copies
+data_today: postgres on the server

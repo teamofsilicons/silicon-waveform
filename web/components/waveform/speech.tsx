@@ -32,7 +32,7 @@ export function Speech(){
    </Stack></form>
    {result&&<Section title={result.transcript!==undefined?"Your transcript":"Your recording"} description={result.provider+(result.duration_ms!=null?" · "+(result.duration_ms/1000).toFixed(1)+" seconds":"")}><Surface><Stack>
     {result.transcript!==undefined?<><p className={styles.transcript}>{result.transcript}</p><Cluster><Button variant="secondary" onClick={async()=>{await navigator.clipboard.writeText(result.transcript??"");setCopied(true);}}><Copy size={16}/>{copied?"Copied":"Copy transcript"}</Button><Button variant="secondary" onClick={download}><Download size={16}/>Download text</Button></Cluster>{result.detected_language&&<p>Detected language: {result.detected_language}</p>}</>:<>
-     <audio controls preload="none" src={result.audio_url?"/api/api/v1/audio/"+encodeURIComponent(result.request_id):result.file_url??undefined} className={styles.audio}/>
+     {result.audio_url&&<audio controls preload="none" src={"/api/api/v1/audio/"+encodeURIComponent(result.request_id)} className={styles.audio}/>}
      {result.file_url&&<a href={result.file_url} target="_blank" rel="noreferrer">Open recording in Briefcase</a>}
      {result.audio_url&&<a href={"/api/api/v1/audio/"+encodeURIComponent(result.request_id)} download>Download MP3</a>}
      <p>{result.storage?.message??(result.storage?.status==="stored"?"Saved in Briefcase.":"This recording is being held temporarily.")}</p>{result.storage?.expires_at&&<p className={styles.muted}>Available until {new Date(result.storage.expires_at).toLocaleString()}.</p>}

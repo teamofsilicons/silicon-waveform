@@ -2,6 +2,7 @@
 
 use std::{
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
@@ -10,6 +11,7 @@ use thiserror::Error;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
     process::Command,
+    sync::Semaphore,
 };
 
 use crate::{
@@ -25,6 +27,9 @@ pub const MP3_MEDIA_TYPE: &str = "audio/mpeg";
 
 const STDERR_LIMIT: usize = 8 * 1024;
 
+/// Each `FFmpeg` needs memory of its own and as much processor time as it gets.
+pub const DEFAULT_MAX_PROCESSES: usize = 4;
+
 /// Bounds applied while invoking `FFmpeg`.
 #[derive(Clone, Debug)]
 pub struct AudioNormalizerConfig {
@@ -36,8 +41,10 @@ pub struct AudioNormalizerConfig {
     pub max_output_bytes: usize,
     /// Constant output bitrate passed to the MP3 encoder.
     pub bitrate_kbps: u16,
-    /// Maximum wall-clock duration for one normalization.
+    /// Maximum wall-clock duration for one normalization, once it has started.
     pub timeout: Duration,
+    /// `FFmpeg` processes at the same time; more requests wait.
+    pub max_processes: usize,
 }
 
 impl AudioNormalizerConfig {
@@ -50,6 +57,7 @@ impl AudioNormalizerConfig {
             max_output_bytes: 25 * 1024 * 1024,
             bitrate_kbps: 128,
             timeout: Duration::from_secs(20),
+            max_processes: DEFAULT_MAX_PROCESSES,
         }
     }
 }
@@ -90,13 +98,15 @@ pub enum AudioError {
 #[derive(Clone, Debug)]
 pub struct FfmpegAudioNormalizer {
     config: AudioNormalizerConfig,
+    processes: Arc<Semaphore>,
 }
 
 impl FfmpegAudioNormalizer {
     /// Creates a normalizer with explicit process and memory bounds.
     #[must_use]
-    pub const fn new(config: AudioNormalizerConfig) -> Self {
-        Self { config }
+    pub fn new(config: AudioNormalizerConfig) -> Self {
+        let processes = Arc::new(Semaphore::new(config.max_processes.max(1)));
+        Self { config, processes }
     }
 
     /// Passes through valid MP3 or transcodes another provider format to MP3.
@@ -135,6 +145,11 @@ impl FfmpegAudioNormalizer {
     }
 
     async fn run_ffmpeg(&self, input: Bytes, media_type: &str) -> Result<Vec<u8>, AudioError> {
+        let _turn = self
+            .processes
+            .acquire()
+            .await
+            .map_err(|_| AudioError::ProcessUnavailable)?;
         let mut child = fixed_ffmpeg_command(
             &self.config.ffmpeg_path,
             media_type,
@@ -182,6 +197,21 @@ impl FfmpegAudioNormalizer {
     }
 }
 
+/// How every `FFmpeg` starts. Without the two numbers it starts a thread for every core of the
+/// server it runs on; sound is not converted any faster by that.
+const FFMPEG_START: [&str; 10] = [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-nostdin",
+    "-protocol_whitelist",
+    "pipe",
+    "-filter_threads",
+    "1",
+    "-threads",
+    "1",
+];
+
 fn fixed_ffmpeg_command(
     path: &Path,
     media_type: &str,
@@ -196,14 +226,7 @@ fn fixed_ffmpeg_command(
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-protocol_whitelist",
-            "pipe",
-        ]);
+        .args(FFMPEG_START);
     if let Some(pcm) = raw_pcm_specification(media_type)? {
         command
             .args(["-f", "s16le", "-ar"])
@@ -269,29 +292,19 @@ impl AudioNormalizer for FfmpegAudioNormalizer {
     ) -> Result<MediaDuration, AudioNormalizationError> {
         self.validate_input_size(media.bytes())
             .map_err(map_audio_error)?;
+        let _turn = self
+            .processes
+            .acquire()
+            .await
+            .map_err(|_| AudioNormalizationError::Unavailable)?;
         let mut child = Command::new(&self.config.ffmpeg_path)
             .kill_on_drop(true)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
+            .args(FFMPEG_START)
             .args([
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-nostdin",
-                "-protocol_whitelist",
-                "pipe",
-                "-i",
-                "pipe:0",
-                "-map",
-                "0:a:0",
-                "-vn",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                "-f",
-                "s16le",
+                "-i", "pipe:0", "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le",
                 "pipe:1",
             ])
             .spawn()
@@ -461,7 +474,7 @@ struct RawPcmSpecification {
 
 fn raw_pcm_specification(media_type: &str) -> Result<Option<RawPcmSpecification>, AudioError> {
     let mut pieces = media_type.split(';');
-    let essence = pieces.next().map(str::trim).unwrap_or_default();
+    let essence = pieces.next().map_or_default(str::trim);
     if !essence.eq_ignore_ascii_case("audio/l16") {
         return Ok(None);
     }
@@ -773,6 +786,7 @@ mod tests {
             max_output_bytes: 32,
             bitrate_kbps: 96,
             timeout: Duration::from_millis(10),
+            max_processes: 1,
         };
         let normalizer = FfmpegAudioNormalizer::new(config);
 
@@ -803,6 +817,11 @@ mod tests {
         assert!(arguments.windows(2).any(|pair| pair == ["-ar", "24000"]));
         assert!(arguments.windows(2).any(|pair| pair == ["-ac", "1"]));
         assert!(arguments.windows(2).any(|pair| pair == ["-b:a", "96k"]));
+        assert!(
+            arguments
+                .windows(2)
+                .any(|pair| pair == ["-filter_threads", "1"])
+        );
     }
 
     #[test]

@@ -30,7 +30,7 @@ them one process at a time, because a refresh token works once and presenting a 
 
 - **Access tokens** are EdDSA JWTs. Waveform verifies them locally against Silicon Accounts' published keys
   (`/.well-known/jwks.json`, cached, fetched again when a token names an unknown key): the audience must be
-  `waveform`, the issuer the Silicon Accounts Waveform trusts (`ACCOUNTS_URL`), and the token current.
+  `waveform`, the issuer the Silicon Accounts Waveform trusts (`https://accounts.teamofsilicons.com`, unless another backend is configured), and the token current.
 - **Ended sign-ins** are refused at once: when Silicon Accounts reports that an account signed out, removed Waveform's
   access or was deleted, tokens issued before that moment stop working (`401 sign_in_ended`). Signing out of one
   machine (`waveform logout`) ends only that sign-in.
@@ -122,7 +122,7 @@ Refused credentials answer `401` (or `403` for a proof that is valid but not eno
 | `missing_credentials`, `malformed_authorization` | send `Authorization: Bearer <token>` or `Authorization: Proof sap_…`, once |
 | `token_expired` | refresh and retry (the CLI does this by itself) |
 | `wrong_audience` | the token was issued to another app; sign in to Waveform |
-| `wrong_issuer` | the token comes from another Silicon Accounts deployment (check `ACCOUNTS_URL`) |
+| `wrong_issuer` | the token comes from another Silicon Accounts deployment (check `SILICON_ACCOUNTS_BACKEND_URL`) |
 | `sign_in_ended`, `token_inactive` | the sign-in ended; sign in again |
 | `invalid_proof` | Silicon Accounts says the proof is unknown, expired, revoked or for another app |
 | `proof_scope_missing`, `proof_issuer_not_allowed`, `proof_not_accepted` | the proof lacks the scope, the app is not allowed for it, or the route needs the account's own token |

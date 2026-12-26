@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(() => restore());
 
 async function startSignIn(returnTo = "/settings") {
-  const response = signIn(new NextRequest(`http://127.0.0.1:4260/auth/sign-in?return_to=${encodeURIComponent(returnTo)}&prompt=login`, { headers: { host: "127.0.0.1:4260" } }));
+  const response = await signIn(new NextRequest(`http://127.0.0.1:4260/auth/sign-in?return_to=${encodeURIComponent(returnTo)}&prompt=login`, { headers: { host: "127.0.0.1:4260" } }));
   const location = new URL(response.headers.get("location")!);
   const pending = cookieValue(response.headers.get("set-cookie") ?? "", "waveform_signin");
   return { response, location, pending };
@@ -33,7 +33,7 @@ async function startSignIn(returnTo = "/settings") {
 test("starting a sign-in sends the browser to the hosted pages with PKCE S256 and a state only it holds", async () => {
   const { response, location, pending } = await startSignIn();
   assert.equal(response.status, 303);
-  assert.equal(`${location.origin}${location.pathname}`, "http://localhost:9590/authorize");
+  assert.equal(`${location.origin}${location.pathname}`, "https://accounts.teamofsilicons.com/authorize");
   const params = Object.fromEntries(location.searchParams);
   assert.equal(params.app_id, "waveform");
   assert.equal(params.redirect_uri, "http://127.0.0.1:4260/auth/callback");
@@ -48,13 +48,13 @@ test("starting a sign-in sends the browser to the hosted pages with PKCE S256 an
   assert.ok(!pending.includes(entry!.v), "the verifier is sealed, never readable in the cookie");
 });
 
-test("a sign-in started on another host goes to PUBLIC_URL first (once), and a prefetch starts nothing", () => {
-  const bounced = signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items", { headers: { host: "localhost:4260" } }));
+test("a sign-in started on another host goes to its own address first (once), and a prefetch starts nothing", async () => {
+  const bounced = await signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items", { headers: { host: "localhost:4260" } }));
   assert.equal(bounced.status, 307);
   assert.equal(bounced.headers.get("location"), "http://127.0.0.1:4260/auth/sign-in?return_to=%2Fitems&bounced=1");
-  const again = signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items&bounced=1", { headers: { host: "localhost:4260" } }));
+  const again = await signIn(new NextRequest("http://localhost:4260/auth/sign-in?return_to=/items&bounced=1", { headers: { host: "localhost:4260" } }));
   assert.equal(again.status, 303, "never a loop");
-  const prefetch = signIn(new NextRequest("http://127.0.0.1:4260/auth/sign-in", { headers: { host: "127.0.0.1:4260", "next-router-prefetch": "1" } }));
+  const prefetch = await signIn(new NextRequest("http://127.0.0.1:4260/auth/sign-in", { headers: { host: "127.0.0.1:4260", "next-router-prefetch": "1" } }));
   assert.equal(prefetch.status, 204);
   assert.equal(prefetch.headers.get("set-cookie"), null);
 });
@@ -70,7 +70,7 @@ test("the callback exchanges the code with its verifier, seals the session, and 
   const body = new URLSearchParams(String(mock.calls[0]!.init.body));
   assert.equal(body.get("code"), "sac_good");
   assert.equal(body.get("code_verifier")!.length, 43);
-  assert.equal(mock.calls[1]!.url, "http://127.0.0.1:9589/v1/oauth/revoke");
+  assert.equal(mock.calls[1]!.url, "https://backend.accounts.teamofsilicons.com/v1/oauth/revoke");
   assert.equal(new URLSearchParams(String(mock.calls[1]!.init.body)).get("token"), "sar_previous");
   const cookies = response.headers.get("set-cookie") ?? "";
   assert.match(cookies, /waveform_session=v1\.[^;]+;.*HttpOnly/i);

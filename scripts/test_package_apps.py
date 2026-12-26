@@ -113,7 +113,7 @@ class DiscoveryTests(unittest.TestCase):
         directory = Path(temporary.name)
         script = directory / "waveform"
         script.write_text(f"""#!/bin/sh
-[ -z "$WAVEFORM_URL" ] || exit 9
+[ -z "$SILICON_WAVEFORM_BACKEND_URL" ] || exit 9
 case "$*" in
   --help) echo "waveform: speech for Carbons and Silicons"; exit {help_exit} ;;
   "accounts --json") echo '{accounts}' ;;
@@ -142,11 +142,11 @@ esac
 
     def test_the_callers_environment_does_not_reach_the_binary(self):
         import os
-        os.environ["WAVEFORM_URL"] = "http://127.0.0.1:1"
+        os.environ["SILICON_WAVEFORM_BACKEND_URL"] = "http://127.0.0.1:1"
         try:
             self.assertTrue(package_apps.discovery(self.fake(), HOST_TARGET, "0.6.0", "require"))
         finally:
-            del os.environ["WAVEFORM_URL"]
+            del os.environ["SILICON_WAVEFORM_BACKEND_URL"]
 
     def test_a_binary_for_another_system_is_skipped_or_refused(self):
         other = "windows-x86_64" if package_apps.host_system() != "windows" else "linux-x86_64"

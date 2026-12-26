@@ -51,7 +51,7 @@ The Next.js/Arc UI website lives in [`web/`](web/README.md). It uses hosted Sili
 
 ## Public API
 
-The base URL is `https://api.waveform.teamofsilicons.com/api/v1`.
+The base URL is `https://backend.waveform.teamofsilicons.com/api/v1`.
 
 - `POST /tts` synthesizes text (with an optional BCP 47 language hint and voice profile), normalizes it to MP3, stores
   it in the account's Briefcase files and returns its permanent URL. When Briefcase cannot take it, the request still
@@ -64,7 +64,7 @@ The base URL is `https://api.waveform.teamofsilicons.com/api/v1`.
 Every route except discovery takes exactly one credential: `Authorization: Bearer <access token>`, a Silicon Accounts
 access token issued to `waveform`, or, on the speech routes, `Authorization: Proof sap_…`, a User verification proof
 another app holds for an account. Speech also needs an `Idempotency-Key`. Operational probes are outside the product
-API: `GET /health/live` and `GET /health/ready`. Silicon Accounts posts signed account events to `POST /webhooks/accounts`.
+API: `GET /healthz` (it runs) and `GET /readyz` (it can work); `/health/live` and `/health/ready` are their older names. Silicon Accounts posts signed account events to `POST /webhooks/accounts`.
 
 ## Provider order
 
@@ -122,7 +122,7 @@ as idempotency-key conflicts for still-retained records.
 
 ## Local development
 
-Prerequisites: Rust 1.98 (installed by `rust-toolchain.toml`), PostgreSQL 16 or newer, FFmpeg with `libmp3lame`, and
+Prerequisites: Rust 1.101 (installed by `rust-toolchain.toml`), PostgreSQL 16 or newer, FFmpeg with `libmp3lame`, and
 a development Silicon Accounts (the [testing guide](docs/testing.md) shows how to run Waveform against one with
 deterministic speech fixtures).
 

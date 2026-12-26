@@ -1,9 +1,9 @@
 # Release Waveform
 
 Waveform ships four things: the `waveform` CLI (through Silicon Apps, and as `waveform-cli` on crates.io), the Rust
-client `silicon-waveform-client` (crates.io), the service `waveform-api` (on the Waveform host) and the website (a
-container on the same host). Nothing in this repository publishes or deploys by itself: every upload and deployment
-below is a reviewed step a Carbon runs.
+client `silicon-waveform-client` (crates.io), the service `waveform-api` (on AWS, at
+`backend.waveform.teamofsilicons.com`) and the website (on Vercel, at `waveform.teamofsilicons.com`). Nothing in this
+repository publishes or deploys by itself: every upload and deployment below is a reviewed step a Carbon runs.
 
 ## Versions
 
@@ -34,11 +34,11 @@ To package one build on your own machine:
 
 ```sh
 cargo build --release --locked --manifest-path cli/Cargo.toml
-scripts/package-apps.sh 0.7.1 macos-aarch64 cli/target/release/waveform
+scripts/package-apps.sh 0.8.0 macos-aarch64 cli/target/release/waveform
 ```
 
 It needs Python 3.9+ and `silicon-apps` 0.2 (`cargo install --locked silicon-apps-cli --version 0.2.0`), writes
-`dist/apps/waveform-0.7.1-macos-aarch64.tar.gz` and its `.sha256`, and refuses a binary that is not native for the
+`dist/apps/waveform-0.8.0-macos-aarch64.tar.gz` and its `.sha256`, and refuses a binary that is not native for the
 target, a dynamically linked Linux binary, or one that answers the three commands wrongly. A binary this machine
 cannot run is packed with a note: the Silicon Apps validation worker for its target runs the commands at upload.
 
@@ -49,12 +49,12 @@ Silicon Apps validates uploads on its Linux workers today (`linux-x86_64`, `linu
 (a release's packages cannot change afterwards, so those targets join a later release).
 
 ```sh
-silicon-apps upload waveform --target linux-x86_64 waveform-0.7.1-linux-x86_64.tar.gz
-silicon-apps upload waveform --target linux-aarch64 waveform-0.7.1-linux-aarch64.tar.gz
+silicon-apps upload waveform --target linux-x86_64 waveform-0.8.0-linux-x86_64.tar.gz
+silicon-apps upload waveform --target linux-aarch64 waveform-0.8.0-linux-aarch64.tar.gz
 silicon-apps packages waveform
-silicon-apps release waveform --version 0.7.1 --package <linux-x86_64 package id> --package <linux-aarch64 package id>
+silicon-apps release waveform --version 0.8.0 --package <linux-x86_64 package id> --package <linux-aarch64 package id>
 silicon-apps install 'waveform>dev'          # check the development release on a Linux machine
-silicon-apps promote waveform <development release id> --version 0.7.1
+silicon-apps promote waveform <development release id> --version 0.8.0
 ```
 
 Then publish the Rust crates, the client first (Cargo resolves the CLI's client dependency from crates.io):
@@ -71,9 +71,36 @@ Installed copies update within about a minute of a production release: Silicon A
 ## Deploy the service and the website
 
 Build the native bundle with the **Build native backend bundle** workflow and deploy it with
-[`deploy/native`](../deploy/native/README.md): `upgrade.py` for a release, `install-frontend.py` for the website's
-image. The 0.6.0 release moves to Silicon Accounts once, with `accounts_cutover.py`, in the order the
+[`deploy/native`](../deploy/native/README.md): `upgrade.py` for a release. The website is the Vercel project with root
+`web` ([its README](../web/README.md#deployment) lists the settings). The 0.6.0 release moves to Silicon Accounts once, with `accounts_cutover.py`, in the order the
 [cutover runbook](migration/cutover.md) gives.
+
+## 0.8.0: one address rule
+
+`backend.<app>.teamofsilicons.com` is an app's backend and `<app>.teamofsilicons.com` is pages that a person opens.
+Programs call only backends. The service, client and CLI are 0.8.0. Release it only after `backend.waveform`, `backend.accounts` and `backend.briefcase` answer.
+Breaking for every consumer: old addresses and setting names are gone, so clients and CLIs 0.6 and 0.7 stop working once
+`api.waveform.teamofsilicons.com` does.
+
+- **Addresses.** Waveform's backend is `https://backend.waveform.teamofsilicons.com`. Silicon Accounts sends its events
+  to `/webhooks/accounts` there.
+- **CLI.** `--waveform-backend-url` and `--accounts-backend-url`, `SILICON_WAVEFORM_BACKEND_URL` and
+  `SILICON_ACCOUNTS_BACKEND_URL`, and saved settings (`waveform config accounts-backend-url URL`) replace
+  `--url`, `--accounts-url`, `WAVEFORM_URL` and `ACCOUNTS_URL`. Saved sign-ins go on working: nobody signs in again.
+- **Rust client.** `DEFAULT_API_URL` is the new address, and `DEFAULT_ACCOUNTS_BACKEND_URL` is what `SignIn::new` takes.
+  `DEFAULT_ACCOUNTS_URL` stays the public origin and the issuer.
+- **Service.** `SILICON_WAVEFORM_BACKEND_URL`, `SILICON_ACCOUNTS_BACKEND_URL`, `SILICON_BRIEFCASE_BACKEND_URL` and
+  `SILICON_BRIEFCASE_URL` replace `WAVEFORM_PUBLIC_URL`, `ACCOUNTS_API_URL` with `ACCOUNTS_URL`,
+  `WAVEFORM_BRIEFCASE_BASE_URL` and `WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN` ([configuration](configuration.md)). With a
+  Silicon Accounts of your own, its backend is enough. Repeating a request answers with today's address of held audio.
+- **Website.** It runs on Vercel and takes the same names. A recording saved in Briefcase is opened there; the page
+  itself plays the recordings Waveform holds.
+- **Several copies.** `waveform-api migrate` updates the database, and `waveform-api serve` runs one of any number of
+  copies beside it ([pods](../deploy/pods/README.md)). Without a command the program does both, as before.
+- **Going back.** Migration 0021 adds a table. Versions up to 0.7.1 that already run go on working after it, but they
+  refuse to start again on the newer database. From 0.8.0 on, an older version can start on a newer database.
+- **Limits.** One copy holds at most 200 MB of recordings at the same time, and one account at most half of it. A
+  transcription that finds no place within a minute answers 429 `too_many_requests`.
 
 ## 0.7.1: the newer Silicon Accounts client
 

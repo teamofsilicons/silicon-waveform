@@ -2,6 +2,38 @@
 
 use std::future::Future;
 
+use tokio_util::sync::CancellationToken;
+
+/// Tells the parts of a running copy how far it is with stopping.
+#[derive(Clone, Debug, Default)]
+pub struct Stopping {
+    draining: CancellationToken,
+    interrupted: CancellationToken,
+}
+
+impl Stopping {
+    /// The stop signal arrived: `/readyz` says 503 from now on. Requests still work.
+    pub fn drain(&self) {
+        self.draining.cancel();
+    }
+
+    /// True once the stop signal arrived.
+    #[must_use]
+    pub fn is_draining(&self) -> bool {
+        self.draining.is_cancelled()
+    }
+
+    /// The time for running requests is over: the ones left answer 503 now.
+    pub fn interrupt(&self) {
+        self.interrupted.cancel();
+    }
+
+    /// Resolves when the time for running requests is over.
+    pub async fn interrupted(&self) {
+        self.interrupted.cancelled().await;
+    }
+}
+
 /// Waits for `SIGINT` or `SIGTERM` and then resolves.
 ///
 /// On platforms without Unix signals, only `SIGINT` is observed. Failure to

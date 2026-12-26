@@ -1,8 +1,7 @@
 .git
 .github
-.env
-.env.*
-!.env.example
+**/.env
+**/.env.*
 target
 **/target
 .local-test
@@ -10,3 +9,9 @@ target
 **/*.rs.bk
 **/node_modules
 **/dist
+**/.next
+web
+docs-site
+docs
+cli
+client

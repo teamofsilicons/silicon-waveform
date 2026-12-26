@@ -17,19 +17,27 @@ use crate::{
 };
 
 /// Where to sign in and where the docs are. Public, no credentials.
-pub(super) async fn discovery(State(state): State<Arc<ControlState>>) -> Response {
-    (
+pub(super) async fn discovery(
+    State(state): State<Arc<ControlState>>,
+) -> Result<Response, ControlError> {
+    let accounts_url = state
+        .authenticator
+        .gateway()
+        .issuer()
+        .await
+        .map_err(ControlError::accounts)?;
+    Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(json!({
             "app_id": state.app_id,
-            "accounts_url": state.accounts_url,
+            "accounts_url": accounts_url,
             "api_url": state.public_url.as_str().trim_end_matches('/'),
-            "docs_url": "https://docs.waveform.teamofsilicons.com",
+            "docs_url": crate::endpoints::DOCS,
             "proof_scopes": crate::config::PROOF_SCOPES,
             "version": env!("CARGO_PKG_VERSION"),
         })),
     )
-        .into_response()
+        .into_response())
 }
 
 fn account_json(record: &AccountRecord) -> Value {

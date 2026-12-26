@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde_json::json;
 use wiremock::{
     Mock, ResponseTemplate,
@@ -8,6 +10,7 @@ use super::{AccountsGateway, Lookup, LookupPurpose, ProofError};
 use crate::{
     application::ports::AccountsError,
     domain::auth::AuthFailure,
+    infrastructure::{directory::AccountDirectory, shared_limits::SharedLimits},
     test_support::{TestAccounts, TestKey, issued_proof},
 };
 
@@ -16,7 +19,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[tokio::test]
 async fn access_tokens_are_verified_locally_with_exact_failures() -> TestResult {
     let accounts = TestAccounts::start().await;
-    let gateway = AccountsGateway::new(&accounts.settings(""))?;
+    let gateway = AccountsGateway::new(&accounts.settings(""), SharedLimits::Unlimited)?;
     let claims = gateway
         .verify_access_token(&accounts.token("zQo", "carbon", "c:ada"))
         .await?;
@@ -62,6 +65,43 @@ async fn access_tokens_are_verified_locally_with_exact_failures() -> TestResult 
 }
 
 #[tokio::test]
+async fn a_backend_alone_is_enough_also_when_it_answers_late() -> TestResult {
+    let issuer = "https://accounts.example";
+    let accounts = TestAccounts::start_as(Some(issuer)).await;
+    let gateway = AccountsGateway::new(&accounts.settings(""), SharedLimits::Unlimited)?;
+    let token = accounts.token("zQo", "carbon", "c:ada");
+    // While Silicon Accounts is down no token can be checked, and it is asked only now and then.
+    accounts.server.reset().await;
+    for _ in 0..20 {
+        assert_eq!(
+            gateway.verify_access_token(&token).await,
+            Err(AccountsError::Unavailable)
+        );
+    }
+    let asked = accounts
+        .server
+        .received_requests()
+        .await
+        .ok_or("requests")?;
+    assert!(asked.len() <= 4, "asked {} times", asked.len());
+
+    accounts.publish().await;
+    tokio::time::timeout(std::time::Duration::from_secs(10), gateway.learn_keys()).await?;
+    assert_eq!(gateway.issuer().await, Ok(issuer));
+    gateway.verify_access_token(&token).await?;
+    // The backend address is not an issuer.
+    let mut claims = accounts.claims("zQo", "carbon", "c:ada");
+    claims["iss"] = json!(accounts.server.uri());
+    assert_eq!(
+        gateway
+            .verify_access_token(&accounts.key.sign(&claims))
+            .await,
+        Err(AccountsError::Rejected(AuthFailure::WrongIssuer))
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_unknown_kid_refetches_the_key_set_at_most_once_per_interval() -> TestResult {
     let server = wiremock::MockServer::start().await;
     let first = TestKey::new(7, "k-old");
@@ -79,11 +119,9 @@ async fn an_unknown_kid_refetches_the_key_set_at_most_once_per_interval() -> Tes
         )
         .mount(&server)
         .await;
-    let accounts = TestAccounts {
-        server,
-        key: TestKey::new(7, "k-old"),
-    };
-    let gateway = AccountsGateway::new(&accounts.settings(""))?;
+    let accounts = TestAccounts::on(server, TestKey::new(7, "k-old"), None);
+    accounts.publish_issuer().await;
+    let gateway = AccountsGateway::new(&accounts.settings(""), SharedLimits::Unlimited)?;
     gateway
         .verify_access_token(&first.sign(&accounts.claims("zQo", "carbon", "c:ada")))
         .await?;
@@ -126,7 +164,7 @@ async fn introspection_is_cached_and_uses_app_credentials() -> TestResult {
         .expect(1)
         .mount(&accounts.server)
         .await;
-    let gateway = AccountsGateway::new(&accounts.settings(""))?;
+    let gateway = AccountsGateway::new(&accounts.settings(""), SharedLimits::Unlimited)?;
     assert!(!gateway.introspect_active("token-one").await?);
     assert!(!gateway.introspect_active("token-one").await?);
     Ok(())
@@ -169,7 +207,7 @@ async fn proof_refresh_is_idempotent_and_classifies_refusals() -> TestResult {
             .mount(&accounts.server)
             .await;
     }
-    let gateway = AccountsGateway::new(&accounts.settings(""))?;
+    let gateway = AccountsGateway::new(&accounts.settings(""), SharedLimits::Unlimited)?;
     let refreshed = gateway.refresh_proof("sapr_old", "refresh-key-1").await?;
     assert_eq!(refreshed.proof_token.expose(), "sap_new");
     assert_eq!(
@@ -244,7 +282,7 @@ async fn lookups_and_revocations_tolerate_missing_records() -> TestResult {
         ))
         .mount(&accounts.server)
         .await;
-    let gateway = AccountsGateway::new(&accounts.settings(""))?;
+    let gateway = AccountsGateway::new(&accounts.settings(""), SharedLimits::Unlimited)?;
     // A malformed id names no account; an outage stays an outage.
     assert_eq!(
         gateway
@@ -283,10 +321,14 @@ async fn lookups_and_revocations_tolerate_missing_records() -> TestResult {
 }
 
 #[tokio::test]
-async fn each_lookup_purpose_has_its_own_share_of_the_budget() -> TestResult {
+#[ignore = "requires WAVEFORM_TEST_DATABASE_URL"]
+async fn copies_share_the_lookup_budget_and_each_purpose_has_its_own_share() -> TestResult {
     let accounts = TestAccounts::start().await;
     accounts.account("C4b", "carbon", "c:cab", None).await;
-    let gateway = AccountsGateway::new(&accounts.settings(""))?;
+    let (pool, schema) = crate::control::tests::database().await?;
+    let copy =
+        || AccountsGateway::new(&accounts.settings(""), SharedLimits::Postgres(pool.clone()));
+    let (gateway, other) = (copy()?, copy()?);
     // Accounts that callers name may use at most 100 lookups a minute...
     for _ in 0..100 {
         gateway.lookup("C4b", LookupPurpose::Selector).await?;
@@ -321,5 +363,89 @@ async fn each_lookup_purpose_has_its_own_share_of_the_budget() -> TestResult {
         300,
         "refused lookups never reach Silicon Accounts"
     );
+    // Another copy has nothing left either.
+    assert_eq!(
+        other.lookup("C4b", LookupPurpose::Authorization).await,
+        Err(AccountsError::Unavailable)
+    );
+    crate::control::tests::drop_schema(&pool, &schema).await
+}
+
+#[tokio::test]
+async fn a_photo_link_from_before_the_address_change_is_shown_with_the_new_address() -> TestResult {
+    let accounts = TestAccounts::start_as(Some("https://pages.example")).await;
+    let gateway = AccountsGateway::new(&accounts.settings(""), SharedLimits::Unlimited)?;
+    gateway.learn_keys().await;
+    let backend = accounts.server.uri();
+    let (new, same) = (
+        format!("{backend}/v1/photos/zQo?v=3&size=96"),
+        format!("{backend}/v1/photos/zQo"),
+    );
+    for (saved, shown) in [
+        (
+            "https://pages.example/v1/photos/zQo?v=3&size=96",
+            new.as_str(),
+        ),
+        ("", ""),
+        (same.as_str(), same.as_str()),
+        (
+            "https://iris.teamofsilicons.com/pfp/carbon?id=zQo",
+            "https://iris.teamofsilicons.com/pfp/carbon?id=zQo",
+        ),
+        (
+            "https://pages.example.evil.example/v1/photos/zQo",
+            "https://pages.example.evil.example/v1/photos/zQo",
+        ),
+        (
+            "https://pages.example/v1/photosx/zQo",
+            "https://pages.example/v1/photosx/zQo",
+        ),
+        (
+            "https://evil.example/?next=https://pages.example/v1/photos/zQo",
+            "https://evil.example/?next=https://pages.example/v1/photos/zQo",
+        ),
+    ] {
+        assert_eq!(gateway.photo_address(saved.to_owned()), shown);
+    }
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires WAVEFORM_TEST_DATABASE_URL"]
+async fn reading_an_account_leaves_its_saved_photo_link_as_it_is() -> TestResult {
+    let accounts = TestAccounts::start_as(Some("https://pages.example")).await;
+    let backend = accounts.server.uri();
+    let (pool, schema) = crate::control::tests::database().await?;
+    let gateway = Arc::new(AccountsGateway::new(
+        &accounts.settings(""),
+        SharedLimits::Unlimited,
+    )?);
+    gateway.learn_keys().await;
+    let directory = AccountDirectory::new(pool.clone(), gateway);
+    let saved = "https://pages.example/v1/photos/zQo?v=3";
+    sqlx::query("INSERT INTO waveform_account_keys(account_uuid, storage_actor_id, kind, source) VALUES ('zQo', $1, 'carbon', 'lookup')")
+        .bind(uuid::Uuid::new_v4())
+        .execute(&pool)
+        .await?;
+    sqlx::query("INSERT INTO waveform_accounts(account_uuid, kind, current_id, pfp_url) VALUES ('zQo', 'carbon', 'c:ada', $1)")
+        .bind(saved)
+        .execute(&pool)
+        .await?;
+    let row = || {
+        sqlx::query_scalar::<_, String>(
+            "SELECT to_jsonb(a)::text FROM waveform_accounts a WHERE account_uuid='zQo'",
+        )
+        .fetch_one(&pool)
+    };
+    let before = row().await?;
+    let account = directory.load(&"zQo".parse()?).await?.ok_or("account")?;
+    assert_eq!(
+        account.pfp_url,
+        Some(format!("{backend}/v1/photos/zQo?v=3"))
+    );
+    // The name is missing, so the profile is asked for; Silicon Accounts does not answer here.
+    let account = directory.complete_profile(account, "token").await;
+    assert!(account.pfp_url.is_some_and(|url| url.starts_with(&backend)));
+    assert_eq!(row().await?, before);
+    crate::control::tests::drop_schema(&pool, &schema).await
 }

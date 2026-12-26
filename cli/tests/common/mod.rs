@@ -142,12 +142,12 @@ impl Stubs {
         }
     }
 
-    /// `--url … --accounts-url …` followed by `args`.
+    /// `--waveform-backend-url … --accounts-backend-url …` followed by `args`.
     pub fn args<'a>(&'a self, args: &[&'a str]) -> Vec<String> {
         let mut all = vec![
-            "--url".to_owned(),
+            "--waveform-backend-url".to_owned(),
             self.waveform.uri(),
-            "--accounts-url".to_owned(),
+            "--accounts-backend-url".to_owned(),
             self.accounts.uri(),
         ];
         all.extend(args.iter().map(|arg| (*arg).to_owned()));

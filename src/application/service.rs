@@ -8,11 +8,15 @@ use std::{
 use thiserror::Error;
 use url::Url;
 
-use super::ports::{
-    AccountsError, AccountsPort, AudioNormalizationError, AudioNormalizer, BriefcaseError,
-    BriefcaseFileAccessRequest, BriefcasePort, HeldAudio, HeldAudioStore, IdempotencyStore,
-    IdempotencyStoreError, LeaseIdGenerator, ReadSourceMediaRequest, SpeechToTextProvider,
-    StorageAuthorityError, StorageAuthorityPort, StoreGeneratedAudioRequest, TextToSpeechProvider,
+use super::{
+    media_memory::MediaMemory,
+    ports::{
+        AccountsError, AccountsPort, AudioNormalizationError, AudioNormalizer, BriefcaseError,
+        BriefcaseFileAccessRequest, BriefcasePort, HeldAudio, HeldAudioStore, IdempotencyStore,
+        IdempotencyStoreError, LeaseIdGenerator, ReadSourceMediaRequest, SpeechToTextProvider,
+        StorageAuthorityError, StorageAuthorityPort, StoreGeneratedAudioRequest,
+        TextToSpeechProvider,
+    },
 };
 use crate::domain::{
     auth::{
@@ -36,6 +40,11 @@ use crate::domain::{
         TtsRequest, TtsResult,
     },
 };
+
+/// Recorded audio held in memory at the same time, unless configured: eight of the largest.
+pub const DEFAULT_MEDIA_MEMORY_BYTES: usize = 200 * 1024 * 1024;
+/// How long a transcription waits for that memory. Then it is refused and another copy can take it.
+const MEDIA_MEMORY_PATIENCE: Duration = Duration::from_secs(60);
 
 /// Authenticated transport context shared by both speech operations.
 #[derive(Clone, Debug)]
@@ -191,6 +200,7 @@ pub struct WaveformService {
     provider_keys: Option<Arc<dyn crate::application::ports::ProviderKeyStore>>,
     voice_profiles: Option<Arc<dyn crate::application::ports::VoiceProfileStore>>,
     provider_orders: Option<Arc<dyn crate::application::ports::ProviderOrderStore>>,
+    media_memory: MediaMemory,
 }
 
 impl WaveformService {
@@ -239,7 +249,15 @@ impl WaveformService {
             provider_keys: None,
             voice_profiles: None,
             provider_orders: None,
+            media_memory: MediaMemory::new(DEFAULT_MEDIA_MEMORY_BYTES),
         })
+    }
+
+    /// Sets how much recorded audio is held in memory at the same time.
+    #[must_use]
+    pub fn with_media_memory(mut self, bytes: usize) -> Self {
+        self.media_memory = MediaMemory::new(bytes);
+        self
     }
 
     /// Enables personal provider keys.
@@ -756,9 +774,9 @@ impl WaveformService {
         attempt_request_id: RequestId,
         authorization: &AuthorizedActor,
         subject_token: Option<&AccessToken>,
-        completed: CompletedTtsOperation,
+        mut completed: CompletedTtsOperation,
     ) -> Result<TtsResult, WaveformError> {
-        match &completed.storage {
+        match &mut completed.storage {
             AudioStorage::Briefcase { permanent_url } => {
                 let proof = self
                     .briefcase_authority(authorization, subject_token)
@@ -775,7 +793,7 @@ impl WaveformService {
                 .await
                 .map_err(map_renewal_error)?;
             }
-            AudioStorage::Held { .. } => {
+            AudioStorage::Held { audio_url, .. } => {
                 let held = self
                     .storage
                     .held_audio
@@ -787,6 +805,8 @@ impl WaveformService {
                 if !held {
                     return Err(WaveformError::SourceNotFound);
                 }
+                // The saved answer may name an address Waveform had before.
+                *audio_url = self.policy.held_audio_url(completed.request_id);
             }
         }
         Ok(completed.into_result())
@@ -1039,6 +1059,16 @@ impl WaveformService {
         let proof = self
             .briefcase_authority(authorization, subject_token)
             .await?;
+        // Kept until this function ends.
+        let mut memory = self
+            .media_memory
+            .reserve(
+                authorization.actor.id.as_uuid(),
+                self.policy.source_media_size_limit.get(),
+                MEDIA_MEMORY_PATIENCE,
+            )
+            .await
+            .ok_or(WaveformError::Overloaded)?;
         let media = self
             .with_renewal(authorization, subject_token, proof, |proof| {
                 self.storage
@@ -1052,6 +1082,7 @@ impl WaveformService {
             })
             .await
             .map_err(map_renewal_error)?;
+        memory.shrink_to(media.len());
 
         let source_duration = self
             .audio_normalizer
@@ -1162,13 +1193,14 @@ impl OperationLeaseGuard {
 
 impl Drop for OperationLeaseGuard {
     fn drop(&mut self) {
-        if let Some(release) = self.release.take()
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
+        if let Some(release) = self.release.take() {
             let store = self.store.clone();
-            runtime.spawn(async move {
+            // A copy that stops waits for this, so that another copy can take over at once.
+            crate::background::spawn(async move {
                 if store.release(release).await.is_err() {
-                    tracing::warn!("interrupted operation release failed; expiry recovery will reconcile history");
+                    tracing::warn!(
+                        "interrupted operation release failed; expiry recovery will reconcile history"
+                    );
                 }
             });
         }

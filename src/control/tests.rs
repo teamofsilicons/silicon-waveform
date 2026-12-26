@@ -37,6 +37,7 @@ use crate::{
         directory::AccountDirectory,
         held_audio::PostgresHeldAudio,
         idempotency::PostgresIdempotencyStore,
+        shared_limits::SharedLimits,
         storage_proofs::StorageProofs,
         testing::{FixtureAudioNormalizer, TEST_STT_TEXT, provider_chains},
         vault::Vault,
@@ -44,7 +45,7 @@ use crate::{
     test_support::{TestAccounts, WEBHOOK_SECRET, issued_proof, signed_delivery},
 };
 
-pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
+pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 pub(super) const ADA: (&str, &str, &str) = ("zQo", "carbon", "c:ada");
 pub(super) const SCOUT: (&str, &str, &str) = ("K1E", "silicon", "si:scout");
@@ -52,12 +53,12 @@ pub(super) const BOB: (&str, &str, &str) = ("B0b", "carbon", "c:bob");
 pub(super) const ROVER: (&str, &str, &str) = ("R0v", "silicon", "si:rover");
 
 /// A fresh schema in the test database with every migration applied.
-pub(super) async fn database() -> Result<(PgPool, String), Box<dyn std::error::Error>> {
+pub(crate) async fn database() -> Result<(PgPool, String), Box<dyn std::error::Error>> {
     database_with(None).await
 }
 
 /// A fresh schema migrated up to `up_to` (all migrations when `None`).
-pub(super) async fn database_with(
+pub(crate) async fn database_with(
     up_to: Option<i64>,
 ) -> Result<(PgPool, String), Box<dyn std::error::Error>> {
     let url = std::env::var("WAVEFORM_TEST_DATABASE_URL")?;
@@ -97,7 +98,7 @@ pub(super) async fn database_with(
     Ok((pool, schema))
 }
 
-pub(super) async fn drop_schema(pool: &PgPool, schema: &str) -> TestResult {
+pub(crate) async fn drop_schema(pool: &PgPool, schema: &str) -> TestResult {
     sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(pool)
         .await?;
@@ -157,7 +158,10 @@ impl Harness {
         let accounts = TestAccounts::start().await;
         let briefcase = MockServer::start().await;
         let accounts_settings = accounts.settings(issuers);
-        let gateway = Arc::new(AccountsGateway::new(&accounts_settings)?);
+        let gateway = Arc::new(AccountsGateway::new(
+            &accounts_settings,
+            SharedLimits::Postgres(pool.clone()),
+        )?);
         let authenticator = AccountsAuthenticator::new(
             gateway.clone(),
             AccountDirectory::new(pool.clone(), gateway.clone()),
@@ -185,7 +189,6 @@ impl Harness {
             pool: pool.clone(),
             mail,
             app_id: "waveform".to_owned(),
-            accounts_url: accounts.issuer(),
             public_url: "http://127.0.0.1:4161".parse()?,
             authenticator: authenticator.clone(),
             storage_proofs: Some(proofs.clone()),
@@ -241,6 +244,8 @@ impl Harness {
                 stt_deadline: Duration::from_secs(600),
                 max_in_flight: std::num::NonZeroUsize::new(64).ok_or("in flight")?,
                 shutdown_timeout: Duration::from_secs(5),
+                shutdown_delay: Duration::ZERO,
+                timed_work: false,
             },
         );
         let control = super::router(state.clone());
@@ -396,7 +401,7 @@ pub(super) async fn briefcase_accepts_uploads(briefcase: &MockServer) {
         .and(path("/api/v1/obo/entries/list"))
         .and(body_partial_json(json!({"path":"apps/waveform"})))
         .respond_with(move |_request: &wiremock::Request| {
-            let name = listed.lock().map(|last| last["name"].as_str().unwrap_or_default().to_owned()).unwrap_or_default();
+            let name = listed.lock().map_or_default(|last| last["name"].as_str().unwrap_or_default().to_owned());
             ResponseTemplate::new(200).set_body_json(json!({"items":[{"id":entry_id,"type":"file","name":name,"path":format!("apps/waveform/{name}"),"permanent_url":format!("{origin}/zQo/apps/waveform/{name}"),"origin_app_id":"waveform"}],"next_cursor":null}))
         })
         .mount(briefcase)
@@ -1738,6 +1743,22 @@ async fn contract_negotiation_and_operator_deprecation_are_durable() -> TestResu
     assert_eq!(headers["x-waveform-api-version"], "v1");
     assert_eq!(headers["x-waveform-contract-version"], "2.0.0");
     assert_eq!(headers["x-waveform-protocol-version"], "1");
+
+    // Every request of every copy would wait for this row, so it is written at most once a minute.
+    let last_request = || async {
+        sqlx::query_scalar::<_, Option<time::OffsetDateTime>>(
+            "SELECT last_request_at FROM waveform_api_contracts WHERE version='v1'",
+        )
+        .fetch_one(&harness.pool)
+        .await
+    };
+    let noted = last_request().await?;
+    assert!(noted.is_some());
+    send(&harness.app, "GET", "/api/v1/accounts", &[], None).await?;
+    assert_eq!(last_request().await?, noted);
+    sqlx::query("UPDATE waveform_api_contracts SET last_request_at=now()-interval '61 seconds' WHERE version='v1'").execute(&harness.pool).await?;
+    send(&harness.app, "GET", "/api/v1/accounts", &[], None).await?;
+    assert!(last_request().await? > noted);
     for (route, header, value) in [
         ("/api/v2/accounts", "x-waveform-api-version", "v2"),
         ("/api/v1/accounts", "x-waveform-api-version", "v2"),
@@ -1753,7 +1774,7 @@ async fn contract_negotiation_and_operator_deprecation_are_durable() -> TestResu
     let (status, discovery) = send(&harness.app, "GET", "/api/contracts", &[], None).await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(discovery["contracts"][0]["contract_version"], "2.0.0");
-    assert_eq!(discovery["compatibility"][0]["cli"], ">=0.6.0, <0.8.0");
+    assert_eq!(discovery["compatibility"][0]["cli"], ">=0.6.0, <0.9.0");
 
     // Deprecation is an operator command now; it needs an active successor.
     assert!(
@@ -2388,7 +2409,7 @@ async fn a_proof_briefcase_refuses_is_replaced_when_it_ended_but_an_account_revo
     Mock::given(method("POST"))
         .and(path("/v1/proofs/refresh"))
         .respond_with(move |_request: &wiremock::Request| {
-            let reason = answer.lock().map(|reason| reason.clone()).unwrap_or_default();
+            let reason = answer.lock().map_or_default(|reason| reason.clone());
             ResponseTemplate::new(410).set_body_json(json!({"error":{"code":"proof_revoked",
                 "message":"Proof can't be refreshed.","details":{"proof_id":"proof-n","reason":reason}}}))
         })
