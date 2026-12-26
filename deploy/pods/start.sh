@@ -49,13 +49,16 @@ settings=(
   -e WAVEFORM_IDEMPOTENCY_DIGEST_KEY=two-copies-test-two-copies-test-two-copies
   -e WAVEFORM_POSTMARK_TOKEN=two-copies-test -e WAVEFORM_POSTMARK_URL=https://mail.localhost:9443/email
 )
+# said CONTAINER TEXT: whether the container's log has the text. `docker logs | grep -q` would sometimes say no although it
+# has: grep stops reading at the text, and with pipefail the pipe that breaks then counts as a failure.
+said() { case "$(docker logs "$1" 2>&1)" in *"$2"*) return 0;; *) return 1;; esac; }
 # copy NUMBER [SETTING...]: starts a copy, with nothing left from the one before it, and waits until it answers
 copy() {
   local c=$1; shift
   docker rm -f $n-"$c" > /dev/null 2>&1 || true
   docker run -d --name $n-"$c" "${settings[@]}" "$@" "$image" serve > /dev/null
   for _ in $(seq 120); do
-    case "$(docker logs $n-"$c" 2>&1)" in *"is listening"*) return 0;; esac
+    said $n-"$c" "is listening" && return 0
     [ "$(docker inspect -f '{{.State.Running}}' $n-"$c")" = true ] || break
     sleep 0.5
   done
@@ -68,7 +71,7 @@ services() {
   docker run -d --name $n-services --network $n --network-alias accounts.localhost --network-alias pages.localhost \
     --network-alias briefcase.localhost --network-alias mail.localhost --network-alias provider.localhost \
     -v $n-certs:/certs $n-tools python /services.py > /dev/null
-  for _ in $(seq 60); do docker logs $n-services 2>&1 | grep -q ready && break; sleep 0.5; done
+  for _ in $(seq 60); do said $n-services ready && break; sleep 0.5; done
 }
 # Settings of a copy that asks the stand-in of a speech provider instead of answering with prerecorded speech
 paid=(-e WAVEFORM_SPEECH_FIXTURES=false -e WAVEFORM_GEMINI_API_KEY=two-copies-test

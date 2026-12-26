@@ -22,7 +22,7 @@ during() {
   local step=$1; shift
   docker rm -f $n-step > /dev/null 2>&1 || true
   docker run -d --name $n-step --network $n -e GITHUB_ACTIONS $n-tools python /two_copies.py "$step" > /dev/null
-  for _ in $(seq 60); do docker logs $n-step 2>&1 | grep -q RUNNING && break; sleep 0.5; done
+  for _ in $(seq 60); do said $n-step RUNNING && break; sleep 0.5; done
   "$@"
   local end; end=$(docker wait $n-step)
   docker logs $n-step 2>&1 | grep -v RUNNING
@@ -46,7 +46,7 @@ early=(-e SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt)
 migrate() {
   local refusal
   if refusal=$(docker run --rm "${settings[@]}" "${early[@]}" "$image" serve 2>&1); then echo "  FAIL  serve started on an empty database"; exit 1; fi
-  echo "$refusal" | grep -q 'waveform-api migrate' || { echo "  FAIL  $refusal"; exit 1; }
+  [[ $refusal == *'waveform-api migrate'* ]] || { echo "  FAIL  $refusal"; exit 1; }
   echo "  ok    serve refuses an empty database and says what to do"
   docker run --rm "${settings[@]}" "$image" migrate & local first=$!
   docker run --rm "${settings[@]}" "$image" migrate
@@ -124,8 +124,8 @@ practice() {
   sql "INSERT INTO waveform_shared_limits(name, window_started, used) VALUES ('old', now()-interval '1 day', 1)" > /dev/null
   copy 1 "${quick[@]}" -e WAVEFORM_TIMED_WORK=false -e WAVEFORM_IDEMPOTENCY_CLEANUP_INTERVAL_SECONDS=10
   step two_copies practice
-  docker logs $n-1 2>&1 | grep -q 'WAVEFORM_TIMED_WORK is off'
-  [ "$(sql "SELECT count(*) FROM waveform_shared_limits WHERE name='old'")" = 1 ]
+  said $n-1 'WAVEFORM_TIMED_WORK is off' || { echo "  FAIL  it doesn't say that timed work is off"; exit 1; }
+  [ "$(sql "SELECT count(*) FROM waveform_shared_limits WHERE name='old'")" = 1 ] || { echo "  FAIL  it deleted an expired row"; exit 1; }
   echo "  ok    it deletes nothing, and says at the start that timed work is off"
 }
 again() {
