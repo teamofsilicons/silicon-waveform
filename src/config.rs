@@ -1544,6 +1544,8 @@ impl EnvironmentSource for ProcessEnvironment {
 mod tests {
     use std::{collections::BTreeMap, time::Duration};
 
+    use secrecy::ExposeSecret as _;
+
     use super::{EnvironmentSource, RuntimeEnvironment, Settings, SettingsError};
 
     #[derive(Default)]
