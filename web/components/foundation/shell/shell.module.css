@@ -5,7 +5,7 @@
  */
 .shell { position: relative; display: grid; min-height: 100vh; min-height: 100dvh; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); }
 /* What focus or an in-page jump brings into view stops clear of the sticky top bar (WCAG 2.4.11). */
-:global(html):has(.shell) { scroll-padding-block: calc(var(--topbar-height) + 16px) 24px; }
+:global(html):has(.shell) { scroll-padding-block: calc(var(--topbar-height) + var(--space-4)) var(--space-6); }
 
 /* Sidebar ---------------------------------------------------------------------------------------------------------- */
 /* The rail is the grid column (as tall as the page, so its edge runs all the way down); the sidebar in it stays put. */
@@ -18,7 +18,7 @@
 .brand:focus-visible { outline: none; --sq-fill: var(--surface-muted); color: var(--foreground); }
 
 .nav { display: grid; min-height: 0; flex: 1; align-content: start; gap: var(--space-6); overflow-y: auto; padding: var(--space-2) var(--space-3) var(--space-4); }
-.navList { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.navList { display: grid; gap: var(--space-hair); margin: 0; padding: 0; list-style: none; }
 .navLink {
   --sq-r: 11px;
   --sq-fill: transparent;
@@ -75,7 +75,7 @@
 .top[data-scrolled] { border-bottom-color: var(--border-subtle); }
 .topStart { display: flex; min-width: 0; align-items: center; gap: var(--space-3); }
 .topEnd { display: flex; flex: none; align-items: center; gap: var(--space-2); }
-.section { display: inline-flex; min-width: 0; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--text-sm); font-weight: 400; }
+.section { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-sm); font-weight: 400; }
 .section svg { flex: none; color: var(--text-muted); }
 .section span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mobileBrand { display: none; }
@@ -142,7 +142,7 @@
 @media (max-width: 899px) {
   .shell { grid-template-columns: minmax(0, 1fr); }
   .rail { display: none; }
-  .menuButton { display: inline-grid; margin-left: -8px; }
+  .menuButton { display: inline-grid; margin-left: calc(var(--space-2) * -1); }
   .mobileBrand { display: inline-flex; }
   .section { display: none; }
   .tool { display: none; }

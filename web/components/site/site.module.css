@@ -64,7 +64,7 @@
 .copyright { margin: 0; color: var(--text-muted); font-family: var(--font-pixel); font-size: .8125rem; }
 .footerLinks { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; padding: 0; list-style: none; }
 /* The padding keeps each link a 24 px tall target without moving the line. */
-.footerLink { display: inline-block; padding: 2px 0; color: var(--text-secondary); font-size: var(--text-sm); text-decoration: none; transition: color var(--duration-fast) var(--ease-standard); }
+.footerLink { display: inline-block; padding: var(--space-hair) 0; color: var(--text-secondary); font-size: var(--text-sm); text-decoration: none; transition: color var(--duration-fast) var(--ease-standard); }
 .footerLink:hover, .footerLink:focus-visible { color: var(--foreground); text-decoration: underline; text-underline-offset: .22em; }
 .footerInner > nav { margin-left: auto; }
 
