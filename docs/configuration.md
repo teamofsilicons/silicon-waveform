@@ -74,6 +74,7 @@ Waveform's app at Silicon Accounts needs:
 | `WAVEFORM_IDEMPOTENCY_DIGEST_KEY` | required | Independent secret of at least 32 bytes. Keep it through rotations for the idempotency retention. |
 | `WAVEFORM_SPEECH_FIXTURES` | `false` | Development and CI only (refused in production): every speech request returns the prerecorded fixtures instead of calling a paid provider. |
 | `WAVEFORM_SPEECH_FIXTURES_DELAY_SECONDS` | `0` | Only with the fixtures: how long each prerecorded answer takes, to test slow requests. |
+| `WAVEFORM_TIMED_WORK` | `true` | `false`: this copy mails no reports, checks no accounts, deletes no expired rows and closes no old API versions. Requests work as usual. For a copy of the live data that is only for practice. |
 | `WAVEFORM_MAX_LOADED_MEDIA_BYTES` | `209715200` | Recordings one copy holds in memory together (200 MB: eight of the largest, or many small ones). More transcriptions wait for their turn within their deadline. |
 | `WAVEFORM_AUDIO_MAX_PROCESSES` | `4` | FFmpeg processes of one copy at the same time. More requests wait. |
 | `WAVEFORM_DATABASE_MAX_CONNECTIONS` | `5` with `serve`, `16` without a command | The most database connections of one copy. |

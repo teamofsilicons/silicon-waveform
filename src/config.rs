@@ -82,6 +82,9 @@ pub struct ServerSettings {
     /// How long after the stop signal new requests are still taken, while `/readyz` already says
     /// 503 and the load balancer moves on to other copies.
     pub shutdown_delay: Duration,
+    /// Whether this copy does timed work: mailing reports, the account check, deleting expired
+    /// rows, closing old API versions.
+    pub timed_work: bool,
 }
 
 /// PostgreSQL pool and statement settings.
@@ -797,6 +800,7 @@ fn load_server(
         tts_deadline: duration_seconds(source, "WAVEFORM_TTS_DEADLINE_SECONDS", 300, 1, 900)?,
         stt_deadline: duration_seconds(source, "WAVEFORM_STT_DEADLINE_SECONDS", 600, 1, 900)?,
         max_in_flight: nonzero_usize(source, "WAVEFORM_MAX_IN_FLIGHT", 256, 10_000)?,
+        timed_work: parse_or(source, "WAVEFORM_TIMED_WORK", "true")?,
         shutdown_timeout: duration_seconds(
             source,
             "WAVEFORM_SHUTDOWN_TIMEOUT_SECONDS",
@@ -1778,7 +1782,20 @@ mod tests {
         );
         let mut environment = production();
         environment.set("WAVEFORM_ACCOUNTS_WEBHOOK_SECRET", "whsec_production");
+        assert!(Settings::from_source(&environment)?.server.timed_work);
+        // As in a pod: Amazon's certificates from a file. And as in a practice copy: no timed work.
+        let address = "postgres://waveform:password@db.internal/waveform?sslmode=verify-full&sslrootcert=/certificates/rds.pem";
+        environment.set("WAVEFORM_DATABASE_URL", address);
+        environment.set("WAVEFORM_TIMED_WORK", "false");
         let settings = Settings::from_source(&environment)?;
+        assert!(!settings.server.timed_work);
+        let options = settings
+            .database
+            .url
+            .expose_secret()
+            .parse::<sqlx::postgres::PgConnectOptions>()
+            .unwrap_or_else(|error| panic!("sqlx reads the address: {error}"));
+        assert!(format!("{options:?}").contains("/certificates/rds.pem"));
         assert_eq!(
             settings.public.base_url.as_str(),
             "https://backend.waveform.teamofsilicons.com/"

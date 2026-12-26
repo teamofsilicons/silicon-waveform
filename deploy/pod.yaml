@@ -18,9 +18,10 @@ env:                       # the image already sets the environment, the port, J
   WAVEFORM_APP_ID: The app ID of Waveform in Accounts
   WAVEFORM_PROOF_ISSUERS: Which other apps may ask for speech for an account. Empty means none, so production must set it
   WAVEFORM_DATABASE_MAX_CONNECTIONS: The most database connections of one copy
+  WAVEFORM_TIMED_WORK: Set to false, it switches off mails, the account check and deleting expired rows. For practice copies of live data
   WAVEFORM_LOG_FILTER: How much it writes to the log
 secrets:
-  - WAVEFORM_DATABASE_URL  # must say sslmode=verify-full
+  - WAVEFORM_DATABASE_URL  # ends with ?sslmode=verify-full&sslrootcert=/certificates/rds.pem
   - WAVEFORM_APP_SECRET
   - WAVEFORM_ACCOUNTS_WEBHOOK_SECRET
   - WAVEFORM_ACCOUNTS_WEBHOOK_SECRET_PREVIOUS   # only while the secret above is being changed
@@ -40,9 +41,19 @@ optional:                  # it starts without these. All other settings of .env
   - WAVEFORM_APP_ID
   - WAVEFORM_PROOF_ISSUERS
   - WAVEFORM_DATABASE_MAX_CONNECTIONS
+  - WAVEFORM_TIMED_WORK
   - WAVEFORM_LOG_FILTER
   - WAVEFORM_ACCOUNTS_WEBHOOK_SECRET_PREVIOUS
   - WAVEFORM_POSTMARK_TOKEN
+practice_stand_ins:        # made-up values are fine, but three have to look right:
+  - WAVEFORM_ENCRYPTION_KEY                     # 64 characters from 0-9 and a-f
+  - WAVEFORM_ACCOUNTS_WEBHOOK_SECRET            # begins with whsec_
+  - WAVEFORM_APP_SECRET                         # at least 32 characters
+  - WAVEFORM_POSTMARK_TOKEN
+  - WAVEFORM_GEMINI_API_KEY
+  - WAVEFORM_ELEVENLABS_API_KEY
+  - WAVEFORM_OPENAI_API_KEY
+  - WAVEFORM_DEEPGRAM_API_KEY
 calls: [accounts, briefcase]                    # and Gemini, ElevenLabs, OpenAI, Deepgram and Postmark outside
 size: { cpu: 100m, memory: 128Mi, memory_limit: 512Mi, tmp: 16Mi }
 scale: { min: 1, max: 6, cpu_percent: 70 }

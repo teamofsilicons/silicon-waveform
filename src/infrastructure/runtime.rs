@@ -466,16 +466,23 @@ async fn compose_and_serve(
         .map_err(|_| RuntimeError::Listener)?;
 
     let timers_stop = CancellationToken::new();
-    let cleanup = spawn_cleanup(
-        idempotency,
-        held_audio,
-        SharedLimits::Postgres(pool.clone()),
-        timers_stop.clone(),
-        settings.idempotency.cleanup_interval,
-        settings.idempotency.cleanup_batch.get(),
-    );
-    let maintenance = spawn_maintenance(control.clone(), timers_stop.clone());
-    let keys = {
+    let mut timers = Vec::new();
+    if settings.server.timed_work {
+        timers.push(spawn_cleanup(
+            idempotency,
+            held_audio,
+            SharedLimits::Postgres(pool.clone()),
+            timers_stop.clone(),
+            settings.idempotency.cleanup_interval,
+            settings.idempotency.cleanup_batch.get(),
+        ));
+        timers.push(spawn_maintenance(control.clone(), timers_stop.clone()));
+    } else {
+        tracing::warn!(
+            "WAVEFORM_TIMED_WORK is off: this copy mails no reports, checks no accounts, deletes no expired rows and closes no old API versions"
+        );
+    }
+    timers.push({
         let (gateway, stop) = (gateway.clone(), timers_stop.clone());
         tokio::spawn(async move {
             tokio::select! {
@@ -483,7 +490,7 @@ async fn compose_and_serve(
                 () = gateway.learn_keys() => {}
             }
         })
-    };
+    });
 
     tracing::info!(
         bind_address = %settings.server.bind_addr,
@@ -499,7 +506,7 @@ async fn compose_and_serve(
         settings.server.shutdown_delay,
         Running {
             stopping,
-            timers: vec![cleanup, maintenance, keys],
+            timers,
             timers_stop,
             stop,
         },

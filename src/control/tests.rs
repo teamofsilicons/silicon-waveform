@@ -245,6 +245,7 @@ impl Harness {
                 max_in_flight: std::num::NonZeroUsize::new(64).ok_or("in flight")?,
                 shutdown_timeout: Duration::from_secs(5),
                 shutdown_delay: Duration::ZERO,
+                timed_work: false,
             },
         );
         let control = super::router(state.clone());
