@@ -95,6 +95,12 @@ Breaking for every consumer: old addresses and setting names are gone, so client
   Silicon Accounts of your own, its backend is enough. Repeating a request answers with today's address of held audio.
 - **Website.** It runs on Vercel and takes the same names. A recording saved in Briefcase is opened there; the page
   itself plays the recordings Waveform holds.
+- **Several copies.** `waveform-api migrate` updates the database, and `waveform-api serve` runs one of any number of
+  copies beside it ([pods](../deploy/pods/README.md)). Without a command the program does both, as before.
+- **Going back.** Migration 0021 adds a table. Versions up to 0.7.1 that already run go on working after it, but they
+  refuse to start again on the newer database. From 0.8.0 on, an older version can start on a newer database.
+- **Limits.** One copy holds at most 200 MB of recordings at the same time, and one account at most half of it. A
+  transcription that finds no place within a minute answers 429 `too_many_requests`.
 
 ## 0.7.1: the newer Silicon Accounts client
 
