@@ -20,7 +20,7 @@ services:
   waveform:
     build:
       context: .
-    command: [] # without a command it updates the database first, and then serves
+    entrypoint: [/server] # leaves out the image's command `serve`, so that it updates the database first
     depends_on:
       postgres:
         condition: service_healthy
