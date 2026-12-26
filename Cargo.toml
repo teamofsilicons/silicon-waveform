@@ -94,6 +94,7 @@ unsafe_code = "forbid"
 
 [lints.clippy]
 all = { level = "warn", priority = -1 }
+assert_is_empty = "allow" # it would print what a test compares, also secrets
 dbg_macro = "deny"
 expect_used = "deny"
 pedantic = { level = "warn", priority = -1 }

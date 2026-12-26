@@ -92,8 +92,7 @@ impl FromStr for SourceMediaType {
         let essence = value
             .split(';')
             .next()
-            .map(str::trim)
-            .unwrap_or_default()
+            .map_or_default(str::trim)
             .to_ascii_lowercase();
 
         match essence.as_str() {

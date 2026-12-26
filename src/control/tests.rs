@@ -401,7 +401,7 @@ pub(super) async fn briefcase_accepts_uploads(briefcase: &MockServer) {
         .and(path("/api/v1/obo/entries/list"))
         .and(body_partial_json(json!({"path":"apps/waveform"})))
         .respond_with(move |_request: &wiremock::Request| {
-            let name = listed.lock().map(|last| last["name"].as_str().unwrap_or_default().to_owned()).unwrap_or_default();
+            let name = listed.lock().map_or_default(|last| last["name"].as_str().unwrap_or_default().to_owned());
             ResponseTemplate::new(200).set_body_json(json!({"items":[{"id":entry_id,"type":"file","name":name,"path":format!("apps/waveform/{name}"),"permanent_url":format!("{origin}/zQo/apps/waveform/{name}"),"origin_app_id":"waveform"}],"next_cursor":null}))
         })
         .mount(briefcase)
@@ -2393,7 +2393,7 @@ async fn a_proof_briefcase_refuses_is_replaced_when_it_ended_but_an_account_revo
     Mock::given(method("POST"))
         .and(path("/v1/proofs/refresh"))
         .respond_with(move |_request: &wiremock::Request| {
-            let reason = answer.lock().map(|reason| reason.clone()).unwrap_or_default();
+            let reason = answer.lock().map_or_default(|reason| reason.clone());
             ResponseTemplate::new(410).set_body_json(json!({"error":{"code":"proof_revoked",
                 "message":"Proof can't be refreshed.","details":{"proof_id":"proof-n","reason":reason}}}))
         })

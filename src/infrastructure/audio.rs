@@ -481,7 +481,7 @@ struct RawPcmSpecification {
 
 fn raw_pcm_specification(media_type: &str) -> Result<Option<RawPcmSpecification>, AudioError> {
     let mut pieces = media_type.split(';');
-    let essence = pieces.next().map(str::trim).unwrap_or_default();
+    let essence = pieces.next().map_or_default(str::trim);
     if !essence.eq_ignore_ascii_case("audio/l16") {
         return Ok(None);
     }
