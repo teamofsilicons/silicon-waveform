@@ -5,7 +5,7 @@
 //! per-account advisory lock, so concurrent requests never present the same
 //! refresh token twice (a reused refresh token revokes the whole proof).
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use base64::Engine as _;
@@ -13,6 +13,7 @@ use secrecy::ExposeSecret as _;
 use sha2::{Digest as _, Sha256};
 use sqlx::{PgPool, Postgres, Row as _, Transaction};
 use time::OffsetDateTime;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 use super::{
@@ -34,6 +35,12 @@ pub const BRIEFCASE_SCOPES: [&str; 4] = [
 
 /// A proof token is replaced when it has less than this left.
 const MINIMUM_REMAINING: time::Duration = time::Duration::seconds(60);
+/// Issuing or renewing a proof keeps a database connection (its lock) during the call to Silicon
+/// Accounts. At most this many at once in one copy, so that a slow Silicon Accounts never takes
+/// every connection of the pool (5 in a pod).
+const RENEWALS_AT_ONCE: usize = 2;
+/// How long a request waits for its turn to renew, without holding a connection.
+const RENEWAL_TURN_WAIT: Duration = Duration::from_secs(10);
 
 /// Why access ended when someone decided it: the account (`waveform storage revoke`, or at Silicon
 /// Accounts) or its custodian. Speech never gives the access back by itself after one of these; the
@@ -88,12 +95,13 @@ pub struct StorageProofs {
     vault: Vault,
     gateway: Arc<AccountsGateway>,
     receiving_app: String,
+    renewals: Arc<Semaphore>,
 }
 
 impl StorageProofs {
     /// Builds the store for Briefcase's app id.
     #[must_use]
-    pub const fn new(
+    pub fn new(
         pool: PgPool,
         vault: Vault,
         gateway: Arc<AccountsGateway>,
@@ -104,6 +112,7 @@ impl StorageProofs {
             vault,
             gateway,
             receiving_app,
+            renewals: Arc::new(Semaphore::new(RENEWALS_AT_ONCE)),
         }
     }
 
@@ -111,10 +120,16 @@ impl StorageProofs {
         format!("storage-proof/{storage_key}/{}/{part}", self.receiving_app)
     }
 
+    /// Waits for a turn, then takes the account's lock over all copies. The turn is kept as long
+    /// as the transaction.
     async fn lock(
         &self,
         storage_key: Uuid,
-    ) -> Result<Transaction<'static, Postgres>, StorageAuthorityError> {
+    ) -> Result<(OwnedSemaphorePermit, Transaction<'static, Postgres>), StorageAuthorityError> {
+        let turn = tokio::time::timeout(RENEWAL_TURN_WAIT, self.renewals.clone().acquire_owned())
+            .await
+            .map_err(|_| StorageAuthorityError::Timeout)?
+            .map_err(|_| StorageAuthorityError::Unavailable)?;
         let mut transaction = self
             .pool
             .begin()
@@ -128,7 +143,37 @@ impl StorageProofs {
             .execute(&mut *transaction)
             .await
             .map_err(|_| StorageAuthorityError::Unavailable)?;
-        Ok(transaction)
+        Ok((turn, transaction))
+    }
+
+    /// The stored proof when it can be used as it is: one read, no lock and no call to Silicon
+    /// Accounts. Most requests need nothing more.
+    async fn usable(
+        &self,
+        storage_key: Uuid,
+    ) -> Result<Option<BriefcaseProof>, StorageAuthorityError> {
+        let row = sqlx::query("SELECT token_cipher, token_expires_at FROM waveform_storage_proofs WHERE storage_actor_id=$1 AND receiving_app=$2 AND invalidated_at IS NULL AND token_expires_at > $3")
+            .bind(storage_key)
+            .bind(&self.receiving_app)
+            .bind(OffsetDateTime::now_utc() + MINIMUM_REMAINING)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| StorageAuthorityError::Unavailable)?;
+        let Some(row) = row else { return Ok(None) };
+        let cipher: Vec<u8> = row
+            .try_get("token_cipher")
+            .map_err(|_| StorageAuthorityError::Unavailable)?;
+        let token = self
+            .vault
+            .open(&cipher, &self.context(storage_key, "token"))
+            .map_err(|_| StorageAuthorityError::Unavailable)?;
+        Ok(Some(BriefcaseProof {
+            token: ProofToken::new(token.expose_secret().to_owned())
+                .map_err(|_| StorageAuthorityError::Unavailable)?,
+            expires_at: row
+                .try_get("token_expires_at")
+                .map_err(|_| StorageAuthorityError::Unavailable)?,
+        }))
     }
 
     /// Issues a new proof from the account's own Waveform token and stores it,
@@ -143,7 +188,7 @@ impl StorageProofs {
         subject_token: &AccessToken,
     ) -> Result<StorageProofStatus, StorageAuthorityError> {
         let storage_key = actor.actor.id.as_uuid();
-        let mut transaction = self.lock(storage_key).await?;
+        let (turn, mut transaction) = self.lock(storage_key).await?;
         let previous = self.latest(&mut transaction, storage_key).await?;
         self.issue(
             &mut transaction,
@@ -156,6 +201,7 @@ impl StorageProofs {
             .commit()
             .await
             .map_err(|_| StorageAuthorityError::Unavailable)?;
+        drop(turn);
         if let Some(previous) = previous.filter(|latest| latest.active) {
             self.revoke_remote_by_id(&previous.proof_id).await;
         }
@@ -539,7 +585,10 @@ impl StorageAuthorityPort for StorageProofs {
         subject_token: Option<&AccessToken>,
     ) -> Result<BriefcaseProof, StorageAuthorityError> {
         let storage_key = actor.actor.id.as_uuid();
-        let mut transaction = self.lock(storage_key).await?;
+        if let Some(proof) = self.usable(storage_key).await? {
+            return Ok(proof);
+        }
+        let (_turn, mut transaction) = self.lock(storage_key).await?;
         let proof = match self.stored(&mut transaction, storage_key).await? {
             Some(proof) => Ok(proof),
             None => {
@@ -562,7 +611,7 @@ impl StorageAuthorityPort for StorageProofs {
         refused: &BriefcaseProof,
     ) -> Result<BriefcaseProof, StorageAuthorityError> {
         let storage_key = actor.actor.id.as_uuid();
-        let mut transaction = self.lock(storage_key).await?;
+        let (_turn, mut transaction) = self.lock(storage_key).await?;
         let renewed = self
             .renew(&mut transaction, storage_key, subject_token, refused)
             .await;

@@ -10,14 +10,18 @@
 //! for a uuid Waveform learnt from a verified credential it means a
 //! misconfigured Silicon Accounts URL, so it is only logged.
 
-use std::str::FromStr as _;
+use std::{str::FromStr as _, time::Duration};
 
 use sqlx::{Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{AccountDirectory, Lookup, LookupPurpose};
-use crate::domain::identity::AccountUuid;
+use crate::{domain::identity::AccountUuid, infrastructure::shared_limits::Limit};
+
+/// One copy runs the check per minute, whichever comes first. A little shorter than the timer of
+/// each copy, so that a single copy never misses its own next turn.
+const SWEEP_TURN: Duration = Duration::from_secs(55);
 
 /// What deleting an account at Waveform did.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -195,6 +199,21 @@ impl AccountDirectory {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    /// Whether this copy runs this minute's batch. All copies together run one: more would only
+    /// claim accounts the shared lookup budget has no room for.
+    ///
+    /// # Errors
+    ///
+    /// Database failures.
+    pub async fn takes_sweep_turn(&self) -> Result<bool, sqlx::Error> {
+        let turn = Limit {
+            name: "account-check",
+            most: 1,
+            window: SWEEP_TURN,
+        };
+        self.limits.spend(&[turn]).await
     }
 
     /// One batch of the background account check: asks Silicon Accounts about

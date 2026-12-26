@@ -38,6 +38,9 @@ impl Mail {
         }))
     }
 }
+/// How long one copy has a report for itself while it mails it (the call takes at most 10 seconds).
+const DELIVERY_LEASE_SECONDS: f64 = 120.0;
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Report {
@@ -179,8 +182,9 @@ impl ControlState {
         let Some(mail) = &self.mail else {
             return Ok(());
         };
-        let mut tx = self.pool.begin().await?;
-        let Some(row)=sqlx::query("SELECT id,payload FROM waveform_bug_reports WHERE plane_id=$1 AND status='queued' AND next_attempt_at<=now() ORDER BY next_attempt_at FOR UPDATE SKIP LOCKED LIMIT 1").bind(Uuid::nil()).fetch_optional(&mut *tx).await? else {return Ok(());};
+        // Taking the report puts its next attempt off, so no other copy mails it meanwhile and no
+        // database connection is held during the call. A copy that dies here leaves it queued.
+        let Some(row)=sqlx::query("UPDATE waveform_bug_reports SET attempts=attempts+1,next_attempt_at=now()+make_interval(secs=>$2) WHERE id=(SELECT id FROM waveform_bug_reports WHERE plane_id=$1 AND status='queued' AND next_attempt_at<=now() ORDER BY next_attempt_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id,payload").bind(Uuid::nil()).bind(DELIVERY_LEASE_SECONDS).fetch_optional(&self.pool).await? else {return Ok(());};
         let id: Uuid = row.get("id");
         let payload: Value = row.get("payload");
         let client = reqwest::Client::builder()
@@ -199,11 +203,13 @@ impl ControlState {
             _ => false,
         };
         if sent {
-            sqlx::query("UPDATE waveform_bug_reports SET status='sent',sent_at=now(),attempts=attempts+1 WHERE id=$1").bind(id).execute(&mut *tx).await?;
+            sqlx::query("UPDATE waveform_bug_reports SET status='sent',sent_at=now() WHERE id=$1")
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
         } else {
-            sqlx::query("UPDATE waveform_bug_reports SET attempts=attempts+1,next_attempt_at=now()+make_interval(secs=>least(3600,60*power(2,least(attempts,6)))::double precision) WHERE id=$1").bind(id).execute(&mut *tx).await?;
+            sqlx::query("UPDATE waveform_bug_reports SET next_attempt_at=now()+make_interval(secs=>least(3600,60*power(2,least(attempts-1,6)))::double precision) WHERE id=$1 AND status='queued'").bind(id).execute(&self.pool).await?;
         }
-        tx.commit().await?;
         Ok(())
     }
 }

@@ -37,6 +37,7 @@ use crate::{
         directory::AccountDirectory,
         held_audio::PostgresHeldAudio,
         idempotency::PostgresIdempotencyStore,
+        shared_limits::SharedLimits,
         storage_proofs::StorageProofs,
         testing::{FixtureAudioNormalizer, TEST_STT_TEXT, provider_chains},
         vault::Vault,
@@ -44,7 +45,7 @@ use crate::{
     test_support::{TestAccounts, WEBHOOK_SECRET, issued_proof, signed_delivery},
 };
 
-pub(super) type TestResult = Result<(), Box<dyn std::error::Error>>;
+pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 pub(super) const ADA: (&str, &str, &str) = ("zQo", "carbon", "c:ada");
 pub(super) const SCOUT: (&str, &str, &str) = ("K1E", "silicon", "si:scout");
@@ -52,12 +53,12 @@ pub(super) const BOB: (&str, &str, &str) = ("B0b", "carbon", "c:bob");
 pub(super) const ROVER: (&str, &str, &str) = ("R0v", "silicon", "si:rover");
 
 /// A fresh schema in the test database with every migration applied.
-pub(super) async fn database() -> Result<(PgPool, String), Box<dyn std::error::Error>> {
+pub(crate) async fn database() -> Result<(PgPool, String), Box<dyn std::error::Error>> {
     database_with(None).await
 }
 
 /// A fresh schema migrated up to `up_to` (all migrations when `None`).
-pub(super) async fn database_with(
+pub(crate) async fn database_with(
     up_to: Option<i64>,
 ) -> Result<(PgPool, String), Box<dyn std::error::Error>> {
     let url = std::env::var("WAVEFORM_TEST_DATABASE_URL")?;
@@ -97,7 +98,7 @@ pub(super) async fn database_with(
     Ok((pool, schema))
 }
 
-pub(super) async fn drop_schema(pool: &PgPool, schema: &str) -> TestResult {
+pub(crate) async fn drop_schema(pool: &PgPool, schema: &str) -> TestResult {
     sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(pool)
         .await?;
@@ -157,7 +158,10 @@ impl Harness {
         let accounts = TestAccounts::start().await;
         let briefcase = MockServer::start().await;
         let accounts_settings = accounts.settings(issuers);
-        let gateway = Arc::new(AccountsGateway::new(&accounts_settings)?);
+        let gateway = Arc::new(AccountsGateway::new(
+            &accounts_settings,
+            SharedLimits::Postgres(pool.clone()),
+        )?);
         let authenticator = AccountsAuthenticator::new(
             gateway.clone(),
             AccountDirectory::new(pool.clone(), gateway.clone()),
@@ -185,7 +189,6 @@ impl Harness {
             pool: pool.clone(),
             mail,
             app_id: "waveform".to_owned(),
-            accounts_url: accounts.issuer(),
             public_url: "http://127.0.0.1:4161".parse()?,
             authenticator: authenticator.clone(),
             storage_proofs: Some(proofs.clone()),
@@ -241,6 +244,7 @@ impl Harness {
                 stt_deadline: Duration::from_secs(600),
                 max_in_flight: std::num::NonZeroUsize::new(64).ok_or("in flight")?,
                 shutdown_timeout: Duration::from_secs(5),
+                shutdown_delay: Duration::ZERO,
             },
         );
         let control = super::router(state.clone());

@@ -72,7 +72,7 @@ impl PostgresHeldAudio {
     ///
     /// Database failures.
     pub async fn delete_expired(&self, batch: u32) -> Result<u64, sqlx::Error> {
-        Ok(sqlx::query("DELETE FROM waveform_held_audio WHERE request_id IN (SELECT request_id FROM waveform_held_audio WHERE expires_at <= now() ORDER BY expires_at LIMIT $1)")
+        Ok(sqlx::query("DELETE FROM waveform_held_audio WHERE request_id IN (SELECT request_id FROM waveform_held_audio WHERE expires_at <= now() ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED)")
             .bind(i64::from(batch))
             .execute(&self.pool)
             .await?
