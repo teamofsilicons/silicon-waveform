@@ -1743,6 +1743,22 @@ async fn contract_negotiation_and_operator_deprecation_are_durable() -> TestResu
     assert_eq!(headers["x-waveform-api-version"], "v1");
     assert_eq!(headers["x-waveform-contract-version"], "2.0.0");
     assert_eq!(headers["x-waveform-protocol-version"], "1");
+
+    // Every request of every copy would wait for this row, so it is written at most once a minute.
+    let last_request = || async {
+        sqlx::query_scalar::<_, Option<time::OffsetDateTime>>(
+            "SELECT last_request_at FROM waveform_api_contracts WHERE version='v1'",
+        )
+        .fetch_one(&harness.pool)
+        .await
+    };
+    let noted = last_request().await?;
+    assert!(noted.is_some());
+    send(&harness.app, "GET", "/api/v1/accounts", &[], None).await?;
+    assert_eq!(last_request().await?, noted);
+    sqlx::query("UPDATE waveform_api_contracts SET last_request_at=now()-interval '61 seconds' WHERE version='v1'").execute(&harness.pool).await?;
+    send(&harness.app, "GET", "/api/v1/accounts", &[], None).await?;
+    assert!(last_request().await? > noted);
     for (route, header, value) in [
         ("/api/v2/accounts", "x-waveform-api-version", "v2"),
         ("/api/v1/accounts", "x-waveform-api-version", "v2"),

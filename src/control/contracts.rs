@@ -33,7 +33,16 @@ impl ControlState {
         Ok(sqlx::query("UPDATE waveform_api_contracts c SET state='sunset',sunset_at=now() WHERE c.state='deprecated' AND GREATEST(c.deprecated_at,COALESCE(c.last_request_at,c.deprecated_at)) <= now() - interval '7 days' AND EXISTS(SELECT 1 FROM waveform_api_contracts next WHERE next.version=c.successor AND next.state='active')")
             .execute(&self.pool).await?.rows_affected())
     }
+    /// The state of the version, and notes that it is still used: at most once a minute, because
+    /// every request of every copy would wait for this one row otherwise.
     async fn contract_request(&self, version: &str) -> Result<String, ControlError> {
+        let noted: Option<String> = sqlx::query_scalar("SELECT state FROM waveform_api_contracts WHERE version=$1 AND state<>'sunset' AND last_request_at > now() - interval '1 minute'")
+            .bind(version)
+            .fetch_optional(&self.pool)
+            .await?;
+        if let Some(state) = noted {
+            return Ok(state);
+        }
         let mut tx = self.pool.begin().await?;
         let row=sqlx::query("SELECT state,deprecated_at,last_request_at,successor FROM waveform_api_contracts WHERE version=$1 FOR UPDATE")
             .bind(version).fetch_optional(&mut *tx).await?.ok_or_else(unsupported_version)?;
