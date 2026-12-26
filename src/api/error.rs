@@ -51,6 +51,7 @@ impl ApiError {
                 StatusCode::FORBIDDEN
             }
             WaveformError::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            WaveformError::Overloaded => StatusCode::TOO_MANY_REQUESTS,
             WaveformError::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             WaveformError::SourceNotFound => StatusCode::NOT_FOUND,
             WaveformError::IdempotencyKeyReused | WaveformError::RequestInProgress { .. } => {
@@ -382,6 +383,7 @@ fn message_for_code(code: &str) -> &'static str {
         "idempotency_key_reused" => "The idempotency key is bound to a different request.",
         "request_in_progress" => "An equivalent request is already in progress.",
         "providers_exhausted" => "No configured speech provider returned a usable result.",
+        "too_many_requests" => "Waveform is at its concurrent request limit.",
         "dependency_contract_unavailable" => "A required dependency contract is unavailable.",
         "dependency_unavailable" => "A required dependency is temporarily unavailable.",
         "dependency_timeout" => "A required dependency exceeded its deadline.",
@@ -451,6 +453,12 @@ mod tests {
             assert_eq!(json["error"]["message"], failure.message());
             assert_eq!(json["error"]["hint"], failure.hint());
         }
+        let response = ApiError::from_waveform(WaveformError::Overloaded, id).into_response();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(response.headers().contains_key(RETRY_AFTER));
+        let json: serde_json::Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 4096).await?)?;
+        assert_eq!(json["error"]["code"], "too_many_requests");
         let response = ApiError::from_waveform(
             WaveformError::DependencyUnavailable {
                 dependency: Dependency::Accounts,

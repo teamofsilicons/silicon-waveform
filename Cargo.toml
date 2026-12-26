@@ -79,6 +79,7 @@ zeroize = { version = "1.8.2", features = ["derive"] }
 [dev-dependencies]
 ed25519-dalek = { version = "3.0.0", features = ["pkcs8", "rand_core"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+tokio = { version = "1.53.1", features = ["test-util"] }
 tower = { version = "0.5.3", features = ["util"] }
 wiremock = "0.6.5"
 

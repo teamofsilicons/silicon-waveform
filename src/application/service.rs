@@ -43,6 +43,8 @@ use crate::domain::{
 
 /// Recorded audio held in memory at the same time, unless configured: eight of the largest.
 pub const DEFAULT_MEDIA_MEMORY_BYTES: usize = 200 * 1024 * 1024;
+/// How long a transcription waits for that memory. Then it is refused and another copy can take it.
+const MEDIA_MEMORY_PATIENCE: Duration = Duration::from_secs(60);
 
 /// Authenticated transport context shared by both speech operations.
 #[derive(Clone, Debug)]
@@ -1057,12 +1059,16 @@ impl WaveformService {
         let proof = self
             .briefcase_authority(authorization, subject_token)
             .await?;
-        // Kept until this function ends. The wait counts towards the request's own deadline.
+        // Kept until this function ends.
         let mut memory = self
             .media_memory
-            .reserve(self.policy.source_media_size_limit.get())
+            .reserve(
+                authorization.actor.id.as_uuid(),
+                self.policy.source_media_size_limit.get(),
+                MEDIA_MEMORY_PATIENCE,
+            )
             .await
-            .ok_or(WaveformError::Internal)?;
+            .ok_or(WaveformError::Overloaded)?;
         let media = self
             .with_renewal(authorization, subject_token, proof, |proof| {
                 self.storage

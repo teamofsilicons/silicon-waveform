@@ -29,6 +29,8 @@ pub enum ErrorCode {
     RequestInProgress,
     /// Every configured speech provider failed.
     ProvidersExhausted,
+    /// This copy of Waveform is full.
+    TooManyRequests,
     /// Required dependency contract has not yet been published.
     DependencyContractUnavailable,
     /// A required dependency is temporarily unavailable.
@@ -55,6 +57,7 @@ impl ErrorCode {
             Self::IdempotencyKeyReused => "idempotency_key_reused",
             Self::RequestInProgress => "request_in_progress",
             Self::ProvidersExhausted => "providers_exhausted",
+            Self::TooManyRequests => "too_many_requests",
             Self::DependencyContractUnavailable => "dependency_contract_unavailable",
             Self::DependencyUnavailable => "dependency_unavailable",
             Self::DependencyTimeout => "dependency_timeout",
@@ -130,6 +133,9 @@ pub enum WaveformError {
     /// No provider returned a usable normalized result.
     #[error("all speech providers failed")]
     ProvidersExhausted,
+    /// The request found no place in this copy of Waveform within a minute.
+    #[error("too many requests at once")]
+    Overloaded,
     /// Product flow is blocked on a dependency contract gap.
     #[error("required {dependency:?} contract is unavailable")]
     DependencyContractUnavailable {
@@ -176,6 +182,7 @@ impl WaveformError {
             Self::IdempotencyKeyReused => ErrorCode::IdempotencyKeyReused,
             Self::RequestInProgress { .. } => ErrorCode::RequestInProgress,
             Self::ProvidersExhausted => ErrorCode::ProvidersExhausted,
+            Self::Overloaded => ErrorCode::TooManyRequests,
             Self::DependencyContractUnavailable { .. } => ErrorCode::DependencyContractUnavailable,
             Self::DependencyUnavailable { .. } => ErrorCode::DependencyUnavailable,
             Self::DependencyTimeout { .. } => ErrorCode::DependencyTimeout,
@@ -183,11 +190,12 @@ impl WaveformError {
         }
     }
 
-    /// Suggested retry delay for an in-progress duplicate.
+    /// Suggested retry delay for an in-progress duplicate, or when this copy is full.
     #[must_use]
     pub const fn retry_after(&self) -> Option<Duration> {
         match self {
             Self::RequestInProgress { retry_after } => Some(*retry_after),
+            Self::Overloaded => Some(Duration::from_secs(1)),
             _ => None,
         }
     }
