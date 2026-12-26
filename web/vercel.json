@@ -4,8 +4,7 @@
   "regions": ["bom1"],
   "git": {
     "deploymentEnabled": {
-      "next/pods": false,
-      "release/*": false
+      "next/pods": false
     }
   }
 }
