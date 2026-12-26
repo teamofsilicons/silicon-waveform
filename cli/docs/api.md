@@ -3,7 +3,8 @@
 The base is `https://backend.waveform.teamofsilicons.com/api/v1`. The full operation catalogue is
 [`openapi.yaml`](https://docs.waveform.teamofsilicons.com/openapi.yaml); this guide explains how the pieces fit.
 
-Version 0.7.1 and earlier use `https://api.waveform.teamofsilicons.com/api/v1`; the address here belongs to version 0.8.0.
+Until 26 December 2026 the address was `https://api.waveform.teamofsilicons.com/api/v1`, which is gone. Version 0.7.1 and
+earlier of the command line and the Rust client still call it, so update them to 0.8.0.
 
 ## Authentication
 
@@ -105,7 +106,7 @@ ignored). See [Sign in with Silicon Accounts](accounts.md#account-events).
 ## Contract negotiation
 
 Every request may send `X-Waveform-API-Version: v1` and `X-Waveform-Protocol-Version: 1`; answers carry
-`X-Waveform-Contract-Version`. `GET /api/contracts` lists versions, the compatibility matrix (client and CLI 0.6 and 0.7) and
+`X-Waveform-Contract-Version`. `GET /api/contracts` lists versions, the compatibility matrix (client and CLI 0.6 to 0.8) and
 the deprecation policy. See [API compatibility](api-contracts.md).
 
 ## Provider controls and request keys

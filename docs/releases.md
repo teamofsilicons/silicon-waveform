@@ -44,16 +44,17 @@ cannot run is packed with a note: the Silicon Apps validation worker for its tar
 
 ## Publish
 
-Silicon Apps validates uploads on its Linux workers today (`linux-x86_64`, `linux-i686`, `linux-aarch64`,
-`linux-armv7hf`). Upload the two Linux archives; keep the macOS and Windows archives for when their workers go live
-(a release's packages cannot change afterwards, so those targets join a later release).
+Silicon Apps runs the three commands of the Linux archives itself. For macOS and Windows it takes
+`--confirm-platform-checks` instead: the release workflow ran them on each of these systems. A release's packages cannot
+change afterwards, so upload all six first. It needs `silicon-apps` 0.4.2.
 
 ```sh
-silicon-apps upload waveform --target linux-x86_64 waveform-0.8.0-linux-x86_64.tar.gz
-silicon-apps upload waveform --target linux-aarch64 waveform-0.8.0-linux-aarch64.tar.gz
+silicon-apps upload waveform --target linux-x86_64 waveform-0.8.0-linux-x86_64.tar.gz      # the same for linux-aarch64
+silicon-apps upload waveform --target macos-aarch64 --confirm-platform-checks waveform-0.8.0-macos-aarch64.tar.gz
+                                             # the same for macos-x86_64, windows-x86_64 and windows-aarch64
 silicon-apps packages waveform
-silicon-apps release waveform --version 0.8.0 --package <linux-x86_64 package id> --package <linux-aarch64 package id>
-silicon-apps install 'waveform>dev'          # check the development release on a Linux machine
+silicon-apps release waveform --version 0.8.0 --package <package id>...    # one --package for each of the six
+silicon-apps install 'waveform>dev'          # check the development release in an empty folder
 silicon-apps promote waveform <development release id> --version 0.8.0
 ```
 
@@ -78,9 +79,9 @@ Build the native bundle with the **Build native backend bundle** workflow and de
 ## 0.8.0: one address rule
 
 `backend.<app>.teamofsilicons.com` is an app's backend and `<app>.teamofsilicons.com` is pages that a person opens.
-Programs call only backends. The service, client and CLI are 0.8.0. Release it only after `backend.waveform`, `backend.accounts` and `backend.briefcase` answer.
-Breaking for every consumer: old addresses and setting names are gone, so clients and CLIs 0.6 and 0.7 stop working once
-`api.waveform.teamofsilicons.com` does.
+Programs call only backends. The service, client and CLI are 0.8.0. Breaking for every consumer: old addresses and setting
+names are gone. Clients and CLIs 0.6 and 0.7 stopped working on 26 December 2026, when `api.waveform.teamofsilicons.com`
+did. Update them; nobody signs in again. Silicons need `silicon-accounts` 0.9.0 for a new sign-in.
 
 - **Addresses.** Waveform's backend is `https://backend.waveform.teamofsilicons.com`. Silicon Accounts sends its events
   to `/webhooks/accounts` there.

@@ -1,0 +1,8 @@
+Nobody has to sign in again after this update: saved sign-ins go on working. Silicons need "silicon-accounts" 0.9.0 first when they sign in anew.
+
+Silicon Waveform has moved. This version talks to its new address, https://backend.waveform.teamofsilicons.com. Versions 0.7.1 and earlier stopped working on 26 December 2026, because their address is gone.
+
+- Your history, settings and Briefcase access stay as they are.
+- New names for the addresses, only for those who set them: --waveform-backend-url and --accounts-backend-url, SILICON_WAVEFORM_BACKEND_URL and SILICON_ACCOUNTS_BACKEND_URL, or "waveform config". "--url", "--accounts-url", WAVEFORM_URL and ACCOUNTS_URL are gone.
+- After "waveform logout" the old sign-in is refused within 30 seconds.
+- For Linux, macOS and Windows, each on 64-bit Intel and ARM.

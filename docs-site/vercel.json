@@ -46,7 +46,8 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "next/pods": false
+      "next/pods": false,
+      "release/*": false
     }
   }
 }
