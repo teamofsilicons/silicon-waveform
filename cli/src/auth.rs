@@ -30,7 +30,7 @@ pub struct Ctx {
 
 impl Ctx {
     pub fn store(&self) -> SessionStore {
-        SessionStore::new(self.profile_dir.clone(), &self.accounts_url)
+        SessionStore::new(self.profile_dir.clone(), &accounts_name(&self.accounts_url))
     }
 
     pub fn api(&self) -> CliResult<Client> {
@@ -61,7 +61,7 @@ impl Ctx {
         if !store.legacy_files().is_empty() {
             message.push_str(" A sign-in saved by an earlier Waveform version was found; it cannot be used any more.");
         } else if let Some(other) = store.other_origins().first() {
-            message.push_str(&signed_in_elsewhere(&self.accounts_url, other));
+            message.push_str(&signed_in_elsewhere(other));
         }
         CliError::new(
             EXIT_AUTH,
@@ -227,8 +227,8 @@ pub fn status_json(ctx: &Ctx, session: &StoredSession, verified: bool) -> Value 
         "custodian": session.account.custodian,
         "expires_at": rfc3339(session.expires_at),
         "refresh_expires_at": session.refresh_expires_at.map(rfc3339),
-        "accounts_url": accounts_name(&session.accounts_url),
-        "accounts_backend_url": session.accounts_url,
+        "accounts_url": session.accounts_url,
+        "accounts_backend_url": normalize_url(&ctx.accounts_url),
         "api_url": normalize_url(&ctx.api_url),
         "profile": ctx.profile,
         "method": session.method,
@@ -352,7 +352,7 @@ pub async fn status(ctx: &Ctx, args: &StatusArgs) -> CliResult<Outcome> {
             } else if let Some(other) = store.other_origins().first() {
                 json["reason"] = json!("signed_in_elsewhere");
                 json["session_accounts_url"] = json!(other);
-                why.push_str(&signed_in_elsewhere(&ctx.accounts_url, other));
+                why.push_str(&signed_in_elsewhere(other));
             }
             return Ok(not_signed_in_outcome(ctx, json, &why));
         }
@@ -583,7 +583,7 @@ pub async fn login(ctx: &Ctx, args: &LoginArgs) -> CliResult<Outcome> {
         None => (device_flow(ctx, &signin, args).await?, "device"),
     };
     let store = ctx.store();
-    let session = StoredSession::from_tokens(&tokens, &ctx.accounts_url, method);
+    let session = StoredSession::from_tokens(&tokens, &accounts_name(&ctx.accounts_url), method);
     let previous = {
         let _lock = store.lock().await?;
         let previous = match store.load() {

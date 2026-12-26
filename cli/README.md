@@ -224,7 +224,7 @@ A flag wins over the environment, the environment over a saved setting, and a sa
 backend address is all the CLI needs.
 
 Plain `http://` is accepted only for this machine (`localhost`, `127.0.0.1`, `::1`). A sign-in belongs to one Silicon
-Accounts backend, so sign in again after changing its address. `waveform config show` prints
+Accounts, so sign in again when you change to another one. `waveform config show` prints
 the effective settings. See [configuration](configuration.md) and [testing](testing.md).
 
 Waveform records no telemetry. `waveform telemetry on|off` and `waveform config telemetry on|off` still run, so older

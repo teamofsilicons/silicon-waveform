@@ -4,7 +4,11 @@ mod common;
 
 use common::{Home, Stubs, json_any, json_out, text};
 use serde_json::json;
-use std::fs;
+use std::{
+    fs,
+    io::{BufRead as _, BufReader},
+    time::Duration,
+};
 
 const COMMANDS: [&str; 19] = [
     "login",
@@ -289,23 +293,83 @@ async fn a_backend_comes_from_the_flag_then_the_environment_then_the_saved_setti
 }
 
 #[tokio::test]
-async fn a_sign_in_from_before_the_address_change_is_not_used_and_says_why() {
+async fn a_sign_in_from_before_the_address_change_goes_on_working() {
     let home = Home::new();
     fs::create_dir_all(home.state_dir()).unwrap();
+    // As 0.7.1 saved it: named after https://accounts.teamofsilicons.com, which it also called.
     let old = home
         .state_dir()
-        .join("accounts-session-0000000000000000.json");
+        .join("accounts-session-35f86efe2d6d9980.json");
     fs::write(
         &old,
-        json!({"accounts_url": "https://accounts.teamofsilicons.com"}).to_string(),
+        json!({
+            "format": 1, "app_id": "waveform", "accounts_url": "https://accounts.teamofsilicons.com",
+            "access_token": "eyJ-test", "refresh_token": "sar_test", "expires_at": 4_000_000_000_i64,
+            "refresh_expires_at": 4_100_000_000_i64, "scope": "profile", "method": "device",
+            "signed_in_at": 1_790_000_000_i64, "account": {"uuid": "zQo", "id": "c:ada", "kind": "carbon"},
+        })
+        .to_string(),
     )
     .unwrap();
-    let status = json_out(&home.run(&["login", "status", "--json"], None).await);
+    let status = json_out(
+        &home
+            .run(&["login", "status", "--offline", "--json"], None)
+            .await,
+    );
+    assert_eq!(status["authenticated"], true, "{status}");
+    assert_eq!(status["id"], "c:ada");
+    assert_eq!(
+        status["accounts_backend_url"],
+        "https://backend.accounts.teamofsilicons.com"
+    );
+    // Another Silicon Accounts never gets it, and the message says where it belongs.
+    let elsewhere = ["--accounts-backend-url", "https://accounts.example"];
+    let status = json_out(
+        &home
+            .run(
+                &[&elsewhere[..], &["login", "status", "--json"]].concat(),
+                None,
+            )
+            .await,
+    );
     assert_eq!(status["authenticated"], false);
     assert_eq!(status["reason"], "signed_in_elsewhere");
-    let shown = text(&home.run(&["login", "status"], None).await);
-    assert!(shown.contains("sign in once more"), "{shown}");
+    let shown = text(
+        &home
+            .run(&[&elsewhere[..], &["login", "status"]].concat(), None)
+            .await,
+    );
+    assert!(
+        shown.contains("--accounts-backend-url https://backend.accounts.teamofsilicons.com"),
+        "{shown}"
+    );
     assert!(old.is_file(), "nothing is deleted");
+
+    // Signing out ends it at today's address and removes the one file that both versions read.
+    // A proxy that only notes where the call would go keeps the test on this machine.
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", proxy.local_addr().unwrap());
+    let (asked, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for connection in proxy.incoming().flatten() {
+            let mut line = String::new();
+            let _ = BufReader::new(connection).read_line(&mut line);
+            if asked.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    let mut command = home.command();
+    command.env("HTTPS_PROXY", &address);
+    let gone = json_out(&home.run_with(command, &["logout", "--json"], None).await);
+    assert_eq!(gone["signed_out"], true, "{gone}");
+    assert_eq!(gone["id"], "c:ada");
+    let line = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(
+        line.starts_with("CONNECT backend.accounts.teamofsilicons.com:443"),
+        "{line}"
+    );
+    assert!(!old.exists(), "0.7.1 is signed out too");
 }
 
 #[tokio::test]

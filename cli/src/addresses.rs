@@ -87,6 +87,9 @@ impl Addresses {
 
 /// The Silicon Accounts address a person knows, for a backend: the public Silicon Accounts has
 /// its pages at an address of their own; another one is named by the address it was given.
+///
+/// Sign-ins are saved under this name. Up to 0.7 the public Silicon Accounts was called at its
+/// pages' address, so those sign-ins are found and go on working, also next to an older CLI.
 pub fn accounts_name(backend: &str) -> String {
     let backend = normalize_url(backend);
     if backend == DEFAULT_ACCOUNTS_BACKEND_URL {
@@ -96,15 +99,14 @@ pub fn accounts_name(backend: &str) -> String {
     }
 }
 
-/// What to tell someone whose only saved sign-in belongs to another Silicon Accounts address.
-pub fn signed_in_elsewhere(current: &str, other: &str) -> String {
-    if normalize_url(current) == DEFAULT_ACCOUNTS_BACKEND_URL && other == DEFAULT_ACCOUNTS_URL {
-        format!(
-            " Its sign-in is from before Silicon Accounts moved to {DEFAULT_ACCOUNTS_BACKEND_URL}; sign in once more."
-        )
+/// What to tell someone whose only saved sign-in belongs to another Silicon Accounts.
+pub fn signed_in_elsewhere(other: &str) -> String {
+    let backend = if other == DEFAULT_ACCOUNTS_URL {
+        DEFAULT_ACCOUNTS_BACKEND_URL
     } else {
-        format!(
-            " This profile is signed in at {other} instead; pass --accounts-backend-url {other} (or SILICON_ACCOUNTS_BACKEND_URL) to use it."
-        )
-    }
+        other
+    };
+    format!(
+        " This profile is signed in at {other} instead; pass --accounts-backend-url {backend} (or SILICON_ACCOUNTS_BACKEND_URL) to use it."
+    )
 }
