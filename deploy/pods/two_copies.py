@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""The checks of two-copies.sh, one step per run: python two_copies.py STEP"""
+
+import sys
+import time
+
+from waveform_test import (BRIEFCASE, COPY, at_once, by_proof, call, check, counts, mails, request, signed_in, slow, until,
+                           webhook)
+
+TTS = "/api/v1/tts"
+
+
+def speak(copy, who, key, text="Hello", timeout=120):
+    return call(copy, "POST", TTS, who, {"text": text}, key, timeout)
+
+
+def ready(copy):
+    return until(lambda: call(copy, "GET", "/readyz", timeout=3).status == 200, 60, f"copy {copy} is ready")
+
+
+def without_accounts():
+    print("Silicon Accounts does not answer yet")
+    for copy in COPY:
+        ready(copy)
+        check(call(copy, "GET", "/healthz").status == 200, f"copy {copy} runs and is ready")
+    answer = call(1, "GET", "/api/v1/me", "Bearer eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3QifQ.e30.AA")
+    check(answer.status in (401, 503), "a sign-in cannot be checked meanwhile, and nothing breaks", answer)
+
+
+def together():
+    print("1. What one copy saves, the other has at once")
+    ada = signed_in(1)
+    until(lambda: call(1, "GET", "/api/v1/me", ada).status == 200, 30, "copy 1 finds Silicon Accounts by itself")
+    until(lambda: call(2, "GET", "/api/v1/me", ada).status == 200, 30, "copy 2 finds Silicon Accounts by itself")
+    check(True, "one sign-in works on both copies")
+    first = speak(1, ada, "first-speech")
+    check(first.status == 200 and first.body["storage"]["status"] == "stored", "copy 1 makes speech and stores it in Briefcase", first)
+    jobs = call(2, "GET", "/api/v1/jobs", ada).body["items"]
+    check([job["id"] for job in jobs] == [first.body["request_id"]], "copy 2 shows it in the history", jobs)
+    again = speak(2, ada, "first-speech")
+    check(again.status == 200 and again.body == first.body, "the same request at copy 2 gets the same answer", again)
+
+    print("1. Audio that Waveform keeps itself")
+    interface = by_proof(1)
+    held = speak(1, interface, "held-speech")
+    check(held.status == 200 and held.body["storage"]["status"] == "held", "copy 1 makes speech for another app and keeps it", held)
+    path = "/api/v1/audio/" + held.body["request_id"]
+    audio = [call(copy, "GET", path, interface) for copy in COPY]
+    check(all(one.status == 200 and len(one.raw) > 1000 for one in audio) and audio[0].raw == audio[1].raw, "copy 2 serves the same audio", audio)
+
+    print("The same Idempotency-Key at both copies at the same moment")
+    bob = signed_in(2)
+    call(1, "GET", "/api/v1/me", bob)
+    both = at_once([lambda copy=copy: speak(copy, bob, "same-key") for copy in (1, 2)])
+    check(sorted(one.status for one in both) == [200, 409], "one runs, the other hears that it is running", both)
+    refused = next(one for one in both if one.status == 409)
+    check(refused.headers["retry-after"] is not None, "and when to ask again", refused)
+    later = [speak(copy, bob, "same-key") for copy in (1, 2)]
+    check({one.body["request_id"] for one in later} == {next(one for one in both if one.status == 200).body["request_id"]}, "afterwards both give the one result", later)
+    check(len(call(1, "GET", "/api/v1/jobs", bob).body["items"]) == 1, "it ran once")
+
+    print("A limit counts over both copies")
+    cat = signed_in(3)
+    before = sum(n for name, n in counts().items() if "/by-id/c:nobody" in name)
+    tried = [call(1 + n % 2, "GET", f"/api/v1/jobs?account=c:nobody-{n}", cat).status for n in range(34)]
+    check(tried == [404] * 30 + [429] * 4, "30 accounts a minute may be looked up, not 30 per copy", tried)
+    check(sum(n for name, n in counts().items() if "/by-id/c:nobody" in name) - before == 30, "Silicon Accounts was asked 30 times")
+
+    print("1. A sign-out counts everywhere at once")
+    dan = signed_in(4)
+    check([call(copy, "GET", "/api/v1/me", dan).status for copy in COPY] == [200, 200], "both copies know the sign-in")
+    time.sleep(1.1)  # a sign-in of the same second would count as a new one
+    told = webhook(1, "membership.signed_out", {"uuid": "U4", "membership_id": "waveform:U4", "reason": "signed_out"})
+    check(told.status == 200, "Silicon Accounts tells copy 1", told)
+    check([call(copy, "GET", "/api/v1/me", dan).status for copy in (2, 1)] == [401, 401], "copy 2 refuses it at once, and so does copy 1")
+    eve = signed_in(5)
+    check([call(copy, "GET", "/api/v1/me", eve).status for copy in COPY] == [200, 200], "another account works on")
+    time.sleep(1.1)
+    webhook(1, "account.deleted", {"uuid": "U5", "membership_id": "waveform:U5"})
+    check(call(2, "GET", "/api/v1/me", eve).status == 401, "copy 2 refuses a deleted account at once")
+
+    print("3. Timed work happens once")
+    slow(2)  # longer in the mail service, so that both timers come by meanwhile
+    for n in range(4):
+        sent = call(1 + n % 2, "POST", "/api/v1/reports", ada, {"message": f"Report {n}", "client_version": "test"}, f"report-{n}")
+        check(sent.status == 202, f"report {n} is taken", sent)
+    until(lambda: len(mails()) >= 4, 90, "all four are mailed")
+    time.sleep(12)
+    check(len(mails()) == 4, "each report is mailed once, with both timers running", len(mails()))
+    slow(0)
+
+    print("More requests at once than database connections")
+    slow(0.5)  # every one of these needs Silicon Accounts for a new Briefcase proof
+    people = [signed_in(n) for n in range(100, 140)]
+    start = time.monotonic()
+    crowd = at_once([lambda n=n, who=who: speak(1 + n % 2, who, f"crowd-{n}") for n, who in enumerate(people)])
+    stored = [one for one in crowd if one.status == 200 and one.body["storage"]["status"] == "stored"]
+    held = [one for one in crowd if one.status == 200 and one.body["storage"]["status"] == "held"]
+    check(len(stored) + len(held) == 40, "40 first requests of 40 people all finish", [one for one in crowd if one.status != 200][:3])
+    print(f"        {time.monotonic() - start:.1f} s; {len(stored)} stored in Briefcase, {len(held)} kept by Waveform")
+    quick = at_once([lambda n=n, who=who: call(1 + n % 2, "GET", "/api/v1/jobs", who) for n, who in enumerate(people * 5)])
+    check(all(one.status == 200 for one in quick), "200 quick requests at once all finish", [one for one in quick if one.status != 200][:3])
+    slow(0)
+
+
+def stopping():
+    """two-copies.sh sends SIGTERM to copy 1 after "RUNNING". Its speech takes 40 seconds."""
+    ada, interface = signed_in(1), by_proof(1)
+    call(1, "GET", "/api/v1/me", ada)
+    start = time.monotonic()
+
+    def long(who, key):
+        answer = speak(1, who, key)
+        return answer, time.monotonic() - start
+
+    def meanwhile():
+        time.sleep(2)
+        print("RUNNING", flush=True)
+        until(lambda: call(1, "GET", "/readyz", timeout=3).status == 503, 15, "copy 1 says that it is not ready")
+        check(call(1, "GET", "/healthz").status == 200, "copy 1 says it is stopping and still alive")
+        closing = call(1, "GET", "/api/v1/me", ada)
+        check(closing.status == 200 and closing.headers["connection"] == "close", "a request just after the signal still works", closing)
+        done = 0
+        while time.monotonic() - start < 38:
+            answer = call(2, "GET", "/api/v1/jobs", ada)
+            check(answer.status == 200, "copy 2 answers", answer) if answer.status != 200 else None
+            done += 1
+            time.sleep(0.5)
+        other = speak(2, ada, "while-stopping")
+        check(other.status == 200, f"copy 2 answered {done} new requests meanwhile, and made speech", other)
+
+    one, two, _ = at_once([lambda: long(ada, "long-1"), lambda: long(interface, "long-2"), meanwhile])
+    for answer, seconds in (one, two):
+        check(answer.status == 200 and seconds > 38, f"a request at copy 1 got its answer {seconds:.0f} s after it began", answer)
+    check(speak(2, ada, "long-1").body == one[0].body, "copy 2 knows the result")
+
+
+def interrupted():
+    """Copy 1 may take 20 seconds to stop, and its speech takes 40."""
+    ada = signed_in(1)
+    call(1, "GET", "/api/v1/me", ada)
+    start = time.monotonic()
+
+    def told():
+        time.sleep(2)
+        print("RUNNING", flush=True)
+
+    answer, _ = at_once([lambda: speak(1, ada, "too-long"), told])
+    check(answer.status == 503 and answer.body["error"]["code"] == "service_restarting", f"it hears so after {time.monotonic() - start:.0f} s", answer)
+    check(answer.headers["retry-after"] is not None, "with the time to wait", answer.headers)
+    time.sleep(1)
+    again = speak(2, ada, "too-long")
+    check(again.status == 200, "the same Idempotency-Key runs at copy 2 at once", again)
+
+
+def killed():
+    """Copy 1 is killed after "RUNNING". Speech takes 20 s there, and a request is held for WAVEFORM_IDEMPOTENCY_LEASE_SECONDS."""
+    ada = signed_in(1)
+    call(1, "GET", "/api/v1/me", ada)
+    start = time.monotonic()
+
+    def lost():
+        try:
+            return speak(1, ada, "killed")
+        except OSError:
+            return None
+
+    def told():
+        time.sleep(2)
+        print("RUNNING", flush=True)
+
+    answer, _ = at_once([lost, told])
+    check(answer is None, "the connection breaks", answer)
+    first = speak(2, ada, "killed")
+    check(first.status == 409, "copy 2 thinks that it is still running", first)
+    done = until(lambda: (lambda one: one if one.status != 409 else None)(speak(2, ada, "killed")), 200, "copy 2 takes over")
+    check(done.status == 200, f"copy 2 ran it again; the answer came {time.monotonic() - start:.0f} s after the first try", done)
+
+
+def again():
+    print("5. Both start again with nothing kept")
+    ada, interface = signed_in(1), by_proof(1)
+    for copy in COPY:
+        ready(copy)
+    until(lambda: call(1, "GET", "/api/v1/me", ada).status == 200, 30, "copy 1 answers")
+    jobs = [call(copy, "GET", "/api/v1/jobs?limit=100", ada).body["items"] for copy in COPY]
+    check(jobs[0] == jobs[1] and len(jobs[0]) >= 4, f"the history of {len(jobs[0])} requests is still there on both", jobs)
+    held = speak(1, interface, "held-speech")
+    audio = call(2, "GET", "/api/v1/audio/" + held.body["request_id"], interface)
+    check(audio.status == 200 and len(audio.raw) > 1000, "the audio Waveform kept is still there", audio)
+    check(call(2, "GET", "/api/v1/jobs?account=c:nobody-99", signed_in(4)).status == 404, "a new sign-in works after the sign-out")
+    calls = request(f"{BRIEFCASE}/_stub/calls").body["calls"]
+    check(all(one["outcome"] in ("accepted", "staged") for one in calls), "Briefcase never refused anything", [one for one in calls if one["outcome"] not in ("accepted", "staged")][:2])
+
+
+def account_check():
+    """two-copies.sh added the accounts U500 to U539, which are due for the check that runs every minute."""
+    until(lambda: counts().get("GET /v1/accounts/U539"), 90, "the check comes by")
+    time.sleep(8)
+    asked = {n: counts().get(f"GET /v1/accounts/U{n}", 0) for n in range(500, 540)}
+    check(set(asked.values()) == {1}, "3. Silicon Accounts was asked once about each of 40 accounts, by both copies together", asked)
+
+
+globals()[sys.argv[1]]()
