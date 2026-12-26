@@ -13,7 +13,7 @@ use std::{future::IntoFuture as _, str::FromStr as _, sync::Arc, time::Duration}
 
 use secrecy::ExposeSecret as _;
 use sqlx::{
-    ConnectOptions as _, PgPool,
+    ConnectOptions as _, Connection as _, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 use thiserror::Error;
@@ -71,6 +71,7 @@ const LAST_ANSWERS_TIMEOUT: Duration = Duration::from_secs(1);
 const POOL_CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 const DATABASE_IDLE_TIMEOUT: Duration = Duration::from_mins(5);
 const DATABASE_MAX_LIFETIME: Duration = Duration::from_mins(30);
+const DATABASE_TEST_AFTER_IDLE: Duration = Duration::from_secs(5);
 const MAINTENANCE_INTERVAL: Duration = Duration::from_hours(1);
 /// The background account check asks about one batch of accounts this often.
 const ACCOUNT_SWEEP_INTERVAL: Duration = Duration::from_secs(60);
@@ -292,7 +293,16 @@ async fn connect_database(settings: &DatabaseSettings) -> Result<PgPool, Runtime
         .acquire_timeout(settings.acquire_timeout)
         .idle_timeout(Some(DATABASE_IDLE_TIMEOUT))
         .max_lifetime(Some(DATABASE_MAX_LIFETIME))
-        .test_before_acquire(true)
+        // A connection is tested when it comes back, and again here only after a pause.
+        .test_before_acquire(false)
+        .before_acquire(|connection, about| {
+            Box::pin(async move {
+                if about.idle_for >= DATABASE_TEST_AFTER_IDLE {
+                    connection.ping().await?;
+                }
+                Ok(true)
+            })
+        })
         .connect_with(options)
         .await
         .map_err(|_| RuntimeError::DatabaseConnection)
@@ -995,6 +1005,30 @@ mod tests {
         require_current_schema(&pool).await?;
         migrator().run(&pool).await?;
         drop_schema(&pool, &schema).await
+    }
+
+    #[tokio::test]
+    #[ignore = "requires WAVEFORM_TEST_DATABASE_URL"]
+    async fn a_connection_that_broke_during_a_pause_is_replaced()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let url = std::env::var("WAVEFORM_TEST_DATABASE_URL")?;
+        let pool = connect_database(&DatabaseSettings {
+            url: url.clone().into(),
+            max_connections: std::num::NonZeroU32::MIN,
+            min_connections: 0,
+            acquire_timeout: Duration::from_secs(5),
+            statement_timeout: Duration::from_secs(5),
+        })
+        .await?;
+        let connection = || sqlx::query_scalar::<_, i32>("SELECT pg_backend_pid()");
+        let broken = connection().fetch_one(&pool).await?;
+        sqlx::query("SELECT pg_terminate_backend($1)")
+            .bind(broken)
+            .execute(&PgPool::connect(&url).await?)
+            .await?;
+        tokio::time::sleep(DATABASE_TEST_AFTER_IDLE).await;
+        assert_ne!(connection().fetch_one(&pool).await?, broken);
+        Ok(())
     }
 
     use crate::domain::provider::{ProviderName, STT_PROVIDER_CHAIN, TTS_PROVIDER_CHAIN};
