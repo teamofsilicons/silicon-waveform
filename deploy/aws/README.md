@@ -11,8 +11,7 @@ Backend: https://backend.waveform.teamofsilicons.com. The website is not here: i
 
 Production runs the API natively under systemd (see [`deploy/native`](../native/README.md)); use that directory for
 releases. `install.py` here builds a host from scratch with every service in a container (for example after
-recreating the CloudFormation stack) and refuses a host that already runs the native API. The current resource IDs,
-image references and secret ARN are recorded in `deployment.json`, which holds no credentials. The CloudFormation
+recreating the CloudFormation stack) and refuses a host that already runs the native API. The CloudFormation
 definition is `standalone.json`.
 
 ## Services
@@ -54,9 +53,9 @@ digest. Without `--start-api` it prepares PostgreSQL and HTTPS while the public 
 
 ```sh
 python3 /opt/waveform-deploy/install.py \
-  --secret-arn '<SecretArn from deployment.json>' \
+  --secret-arn '<ARN of the secret>' \
   --image '<API image digest>' \
-  --backup-bucket '<BackupBucket from deployment.json>' \
+  --backup-bucket '<backup bucket>' \
   --region us-east-1 \
   --start-api
 ```
