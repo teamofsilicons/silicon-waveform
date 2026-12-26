@@ -283,12 +283,13 @@ impl AccountsGateway {
             }
             failure => {
                 state.last_failed = Some(Instant::now());
-                match failure {
-                    Ok(Err(error)) => tracing::warn!(
+                if let Ok(Err(error)) = failure {
+                    tracing::warn!(
                         code = error.code(),
                         "could not fetch the Silicon Accounts signing keys"
-                    ),
-                    _ => tracing::warn!("fetching the Silicon Accounts signing keys took too long"),
+                    );
+                } else {
+                    tracing::warn!("fetching the Silicon Accounts signing keys took too long");
                 }
                 // A stale key set still verifies tokens signed by known keys.
                 state.keys.clone().ok_or(AccountsError::Unavailable)

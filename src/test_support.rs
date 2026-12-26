@@ -70,19 +70,35 @@ impl TestAccounts {
 
     /// The same, for a Silicon Accounts whose pages (`issuer`) are not where its backend is.
     pub async fn start_as(issuer: Option<&str>) -> Self {
-        let server = MockServer::start().await;
-        let issuer = issuer.map_or_else(|| server.uri(), str::to_owned);
-        let accounts = Self {
-            server,
-            key: TestKey::new(7, "test-1"),
-            issuer,
-        };
+        let accounts = Self::on(MockServer::start().await, TestKey::new(7, "test-1"), issuer);
         accounts.publish().await;
         accounts
     }
 
+    /// One that answers nothing yet.
+    pub fn on(server: MockServer, key: TestKey, issuer: Option<&str>) -> Self {
+        let issuer = issuer.map_or_else(|| server.uri(), str::to_owned);
+        Self {
+            server,
+            key,
+            issuer,
+        }
+    }
+
     /// Answers with the issuer and the signing key.
     pub async fn publish(&self) {
+        self.publish_issuer().await;
+        Mock::given(method("GET"))
+            .and(path("/.well-known/jwks.json"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"keys":[self.key.jwk()]})),
+            )
+            .mount(&self.server)
+            .await;
+    }
+
+    /// Answers with the issuer and where the signing keys are.
+    pub async fn publish_issuer(&self) {
         let (server, issuer) = (&self.server, &self.issuer);
         Mock::given(method("GET"))
             .and(path("/.well-known/openid-configuration"))
@@ -92,13 +108,6 @@ impl TestAccounts {
                 "token_endpoint": format!("{}/v1/oauth/token", server.uri()),
                 "jwks_uri": format!("{}/.well-known/jwks.json", server.uri()),
             })))
-            .mount(server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/.well-known/jwks.json"))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!({"keys":[self.key.jwk()]})),
-            )
             .mount(server)
             .await;
     }

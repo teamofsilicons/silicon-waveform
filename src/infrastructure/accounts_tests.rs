@@ -119,10 +119,8 @@ async fn an_unknown_kid_refetches_the_key_set_at_most_once_per_interval() -> Tes
         )
         .mount(&server)
         .await;
-    let accounts = TestAccounts {
-        server,
-        key: TestKey::new(7, "k-old"),
-    };
+    let accounts = TestAccounts::on(server, TestKey::new(7, "k-old"), None);
+    accounts.publish_issuer().await;
     let gateway = AccountsGateway::new(&accounts.settings(""), SharedLimits::Unlimited)?;
     gateway
         .verify_access_token(&first.sign(&accounts.claims("zQo", "carbon", "c:ada")))
