@@ -185,8 +185,8 @@ impl ControlState {
         })
     }
 
-    /// Like [`Self::caller`], and for bearer tokens also asks Silicon Accounts
-    /// whether the sign-in is still live (sensitive changes see revocation at once).
+    /// Like [`Self::caller`], but refuses a bearer token when Silicon Accounts cannot say
+    /// whether its sign-in is still live.
     async fn fresh_caller(
         &self,
         headers: &HeaderMap,

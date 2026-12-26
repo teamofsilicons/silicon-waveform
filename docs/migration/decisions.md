@@ -57,8 +57,9 @@ outside a Silicon's circle can reach it through Waveform. Nothing to add.
   `account.deleted` set `revoked_before` to the event time. A bearer token whose `iat` is earlier is refused with
   `401 sign_in_ended`. `app_revoked` (one machine's `waveform logout`, or the web's sign-out) does not end the
   account's other sign-ins.
-- **Introspection** (cached ≤ 30 s per token digest) on the sensitive routes: provider-key writes and deletes,
-  preference changes made by a custodian for a Silicon, Briefcase access approve and revoke.
+- **Introspection** (cached ≤ 30 s per token digest) of every bearer token. When Accounts does not answer, only the
+  sensitive routes refuse: provider-key writes and deletes, preference changes made by a custodian for a Silicon,
+  Briefcase access approve and revoke.
 - **Proofs.** `Authorization: Proof sap_…` is accepted on `POST /api/v1/tts` (scope `waveform.tts`),
   `POST /api/v1/stt` and `POST /api/v1/stt/source-target` (scope `waveform.stt`), and `GET /api/v1/audio/{request_id}`
   (scope `waveform.tts`). Each call is verified with `POST /v1/proofs/verify` using Waveform's own credentials and

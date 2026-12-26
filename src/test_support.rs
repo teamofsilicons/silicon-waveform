@@ -13,7 +13,7 @@ use secrecy::SecretString;
 use serde_json::{Value, json};
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
-    matchers::{body_partial_json, method, path},
+    matchers::{body_partial_json, body_string_contains, method, path},
 };
 
 use crate::config::{AccountsSettings, ProofIssuers};
@@ -192,6 +192,17 @@ impl TestAccounts {
         Mock::given(method("POST"))
             .and(path("/v1/oauth/introspect"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"active": active})))
+            .mount(&self.server)
+            .await;
+    }
+
+    /// Silicon Accounts ended the sign-in of this one access token.
+    pub async fn sign_in_ended(&self, token: &str) {
+        Mock::given(method("POST"))
+            .and(path("/v1/oauth/introspect"))
+            .and(body_string_contains(token))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"active": false})))
+            .with_priority(1)
             .mount(&self.server)
             .await;
     }

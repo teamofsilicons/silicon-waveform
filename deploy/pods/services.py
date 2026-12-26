@@ -181,7 +181,7 @@ class Accounts(Json):
         with lock:
             counts[f"POST {path}"] += 1
         if path == "/v1/oauth/introspect":
-            # Always "active": a sign-out reaches Waveform by webhook only.
+            # Always "active": here a sign-out reaches Waveform by webhook only. The Rust tests have the other way.
             return self.answer(200, {"active": True})
         body = json.loads(raw or b"{}")
         if path == "/v1/proofs/user-verification":

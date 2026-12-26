@@ -2,7 +2,8 @@
 //!
 //! - `Authorization: Bearer <JWT>`: verified locally (`EdDSA`, `aud` = Waveform,
 //!   `iss` = Accounts), then refused if the account's sign-in ended after the
-//!   token was issued (webhook revocation markers) or the account was deleted.
+//!   token was issued (webhook revocation markers), the account was deleted, or
+//!   Silicon Accounts says that this one sign-in ended (asked every 30 seconds).
 //! - `Authorization: Proof sap_…`: verified online with Waveform's credentials;
 //!   it must be a valid User verification proof for Waveform carrying the
 //!   route's scope, from an app allowed for that scope. Waveform then acts as
@@ -100,6 +101,16 @@ impl AccountsAuthenticator {
             && issued_at.is_none_or(|issued_at| issued_at < revoked_before)
         {
             return Err(AccountsError::Rejected(AuthFailure::SignInEnded));
+        }
+        if self.gateway.sign_in_ended(token).await {
+            // Silicon Accounts allows no time after the expiry, as the check above does for clocks
+            // that differ: such a token needs a refresh, not a new sign-in.
+            let expired = claims.exp <= OffsetDateTime::now_utc().unix_timestamp();
+            return Err(AccountsError::Rejected(if expired {
+                AuthFailure::TokenExpired
+            } else {
+                AuthFailure::TokenInactive
+            }));
         }
         same_kind(&record, kind)?;
         let mut actor = authorized(

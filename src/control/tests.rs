@@ -1102,6 +1102,88 @@ async fn webhooks_are_verified_deduplicated_and_applied() -> TestResult {
     harness.finish().await
 }
 
+/// `waveform logout` and the website's sign-out end one sign-in (`app_revoked`), and a message of
+/// Silicon Accounts can come late: neither may leave the old access token usable until it expires.
+#[tokio::test]
+#[ignore = "requires WAVEFORM_TEST_DATABASE_URL"]
+async fn an_ended_sign_in_is_refused_even_when_no_message_says_so() -> TestResult {
+    let harness = Harness::new("").await?;
+    harness.accounts.introspection(true).await;
+    let (laptop, phone) = (harness.token(BOB), harness.token(BOB));
+    harness.accounts.sign_in_ended(&laptop).await;
+    for route in [
+        "/api/v1/me",
+        "/api/v1/jobs",
+        "/api/v1/silicons",
+        "/api/v1/preferences",
+        "/api/v1/provider-keys",
+        "/api/v1/storage-authorizations",
+        "/api/v1/voice-profiles",
+        "/api/v1/audio/01890f3e-0000-7000-8000-000000000000",
+    ] {
+        let ended = bearer(&laptop);
+        let headers = [("authorization", ended.as_str())];
+        let (status, body) = send(&harness.app, "GET", route, &headers, None).await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{route}");
+        assert_eq!(body["error"]["reason"], "token_inactive", "{route}");
+    }
+    let (status, _) = send(
+        &harness.app,
+        "GET",
+        "/api/v1/me",
+        &[("authorization", &bearer(&phone))],
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK, "the other sign-in stays");
+    // A token that expired a moment ago is over for Silicon Accounts too, but can be refreshed.
+    let mut claims = harness.accounts.claims(BOB.0, BOB.1, BOB.2);
+    claims["exp"] = json!(claims["iat"].as_i64().ok_or("iat")? - 5);
+    let expired = harness.accounts.key.sign(&claims);
+    harness.accounts.sign_in_ended(&expired).await;
+    let (status, body) = send(
+        &harness.app,
+        "GET",
+        "/api/v1/me",
+        &[("authorization", &bearer(&expired))],
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"]["reason"], "token_expired");
+    harness.finish().await
+}
+
+/// While Silicon Accounts does not answer, a token that is valid by itself goes on working, and
+/// requests do not line up behind the question.
+#[tokio::test]
+#[ignore = "requires WAVEFORM_TEST_DATABASE_URL"]
+async fn reading_goes_on_while_silicon_accounts_does_not_answer() -> TestResult {
+    let harness = Harness::new("").await?;
+    Mock::given(method("POST"))
+        .and(path("/v1/oauth/introspect"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(30)))
+        .mount(&harness.accounts.server)
+        .await;
+    let started = std::time::Instant::now();
+    for _ in 0..4 {
+        let (status, _) = send(
+            &harness.app,
+            "GET",
+            "/api/v1/me",
+            &[("authorization", &bearer(&harness.token(BOB)))],
+            None,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK);
+    }
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "only the first request waits"
+    );
+    harness.finish().await
+}
+
 #[tokio::test]
 #[ignore = "requires WAVEFORM_TEST_DATABASE_URL"]
 async fn briefcase_access_is_approved_by_the_account_and_ended_by_events() -> TestResult {
