@@ -17,7 +17,7 @@ A pod is one running copy of the backend in its own small box. Kubernetes starts
 | [measure.sh](measure.sh), [measure.py](measure.py) | Measures memory and speed of one copy |
 | [start.sh](start.sh) | What both scripts need first: Postgres and the settings of a copy |
 | [services.py](services.py), [waveform_test.py](waveform_test.py) | Stand-ins for Silicon Accounts, Briefcase, a speech provider and the mail service, and what the checks share |
-| [pod.yml](../../.github/workflows/pod.yml) | Runs all tests on GitHub for the branch `next/pods` |
+| [backend.yml](../../.github/workflows/backend.yml) | Runs all tests on GitHub for every pull request and push to `main` that changes the backend |
 
 ## How it works
 

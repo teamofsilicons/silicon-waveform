@@ -1,18 +1,47 @@
-name: Pod
-# The proof that the backend can run as several copies. It publishes nothing and holds no secret.
+name: Backend
+# Every change of the backend: its Rust tests, then the finished image with deploy/pods/test.sh. It publishes nothing and
+# holds no secret. It always starts, so that `main` can require it, and ends green at once when the backend did not change.
+# The checks of the command line, the client and the website are in ci.yml.
 on:
+  pull_request:
   push:
-    branches: [next/pods]
+    branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: pod-${{ github.ref }}
+  group: backend-${{ github.ref }}
   cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
 jobs:
+  changed:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.look.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: look
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A pull request is checked out as merged with its target, so the first parent is the target.
+          git cat-file -e "$BEFORE^{commit}" 2> /dev/null || BEFORE=$(git rev-parse HEAD^1)
+          [ "$GITHUB_EVENT_NAME" = push ] || BEFORE=$(git rev-parse HEAD^1)
+          git diff --name-only --no-renames "$BEFORE" HEAD > files.txt
+          backend='^(src/|migrations/|tests/|deploy/pods/|deploy/pod\.yaml$|Cargo\.(toml|lock)$|rust-toolchain\.toml$|Dockerfile$|\.dockerignore$|scripts/[a-z_]*(uuid|briefcase)[a-z_]*\.py$|\.github/workflows/backend\.yml$)'
+          if grep -v '\.md$' files.txt | grep -E "$backend"; then echo "backend=true" >> "$GITHUB_OUTPUT"; else echo "Nothing in the backend changed."; fi
   rust:
-    name: Rust
+    name: Rust tests and lint
+    needs: changed
+    if: needs.changed.outputs.backend == 'true'
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:18-alpine
@@ -25,9 +54,6 @@ jobs:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
       WAVEFORM_TEST_DATABASE_URL: postgres://waveform@127.0.0.1:5469/waveform
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v7
       - name: Install pinned Rust toolchain
@@ -35,10 +61,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
-          workspaces: |
-            .
-            client
-            cli
       - name: Install FFmpeg for the tests
         run: sudo apt-get update -qq && sudo apt-get install --yes -qq ffmpeg > /dev/null
       - name: Test the backend
@@ -47,50 +69,20 @@ jobs:
         run: |
           cargo test --locked --lib --no-fail-fast -- --ignored --test-threads=1 2>&1 | tee -a log.txt
           cargo test --locked --test postgres_idempotency -- --ignored --test-threads=1 2>&1 | tee -a log.txt
-      - name: Test the client and the command line
+          python3 scripts/test_uuid_backfill.py
+      # Afterwards, so that a style message never hides whether the tests pass.
+      - name: Lint
+        if: success() || failure()
         run: |
-          for one in client cli; do
-            cargo test --locked --manifest-path $one/Cargo.toml --no-fail-fast 2>&1 | tee -a log.txt
-          done
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets --all-features -- -D warnings 2>&1 | tee -a log.txt
       - name: Show on the pull request what failed
         if: failure()
         run: echo "::error::$(grep -hA9 -E '^(error|warning)|panicked at|^test .*FAILED' log.txt | tail -c 5000 | tr '\n' '~' | sed 's/~/%0A/g')"
-  lint:
-    name: Lint
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
-    env:
-      CARGO_INCREMENTAL: 0
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install pinned Rust toolchain
-        run: rustup show
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-          workspaces: |
-            .
-            client
-            cli
-      - name: Formatting and bundled documentation
-        run: |
-          python3 scripts/sync-cli-docs.py --check
-          for one in . client cli; do cargo fmt --all --manifest-path $one/Cargo.toml -- --check; done
-      - name: Lint everything
-        run: |
-          failed=0
-          for one in . client cli; do
-            cargo clippy --locked --manifest-path $one/Cargo.toml --all-targets --all-features -- -D warnings 2>&1 | tee -a log.txt || failed=1
-          done
-          exit $failed
-      - name: Show on the pull request what failed
-        if: failure()
-        run: echo "::error::$(grep -hA9 -E '^(error|warning)' log.txt | tail -c 5000 | tr '\n' '~' | sed 's/~/%0A/g')"
   image:
     name: Image
+    needs: changed
+    if: needs.changed.outputs.backend == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -118,9 +110,9 @@ jobs:
           name: image
       - run: zstd -dc image.tar.zst | docker load
       - run: bash deploy/pods/test.sh waveform-pods
-  measure: # only for a commit that says [measure]
+  measure: # only for a push to a pull request that has the label "measure"
     name: Measure one copy
-    if: contains(github.event.head_commit.message, '[measure]')
+    if: contains(github.event.pull_request.labels.*.name, 'measure')
     needs: image
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -130,7 +122,24 @@ jobs:
         with:
           name: image
       - run: zstd -dc image.tar.zst | docker load
-      - shell: bash
-        run: |
+      - run: |
           bash deploy/pods/measure.sh waveform-pods | tee result.txt
           echo "::notice::$(tail -60 result.txt | tr '\n' '~' | sed 's/~/%0A/g')"
+  server: # the image of the one server that runs today, which stays the way back
+    name: Today's server image
+    needs: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --tag si:silicon-waveform .
+      - run: docker run --rm si:silicon-waveform --help
+  passed: # the one check for `main` to require: a job that was skipped because another failed counts as passed on GitHub
+    name: Backend checks
+    needs: [changed, rust, image, copies, server]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: exit 1
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
