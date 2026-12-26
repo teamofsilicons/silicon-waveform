@@ -75,7 +75,9 @@ The **Build native backend bundle** workflow also builds `web/Dockerfile` into a
 
 ## Design and provenance
 
-Shared styles and Silicon UI components are under `styles/`, `components/silicon-ui/` and `components/foundation/`. Product components are under `components/waveform/`. See `DESIGN.md`, `vendor/silicon-ui/PROVENANCE.md`, `vendor/uiarc/LICENSE` and the BDO Grotesk font licenses.
+Buttons, fields, menus and toasts come from the npm package `@teamofsilicons/silicon-ui`, at an exact version. `app/layout.tsx` loads its `styles.css` first and `styles/tokens.css` after it, so Waveform's own colours, fonts, corners and photo shape win. Change those tokens, not the components.
+
+Components shared with other Silicon apps are under `components/foundation/`, product components under `components/waveform/`. See `DESIGN.md`, `vendor/uiarc/LICENSE` (for the code here that was adapted from Arc) and the BDO Grotesk font licenses.
 
 ## Durable browser sessions
 

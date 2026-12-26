@@ -12,7 +12,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ViewTransition, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { BookOpen, CircleUserRound, LogOut, Menu, Search } from "lucide-react";
-import { Drawer, DrawerContent } from "@/components/silicon-ui/drawer/drawer";
+import { Drawer, DrawerContent } from "@teamofsilicons/silicon-ui/drawer";
 import { BRAND_NAME, Wordmark } from "@/components/foundation/brand/app-mark";
 import type { SessionAccount } from "@/lib/account";
 import { appConfig } from "@/lib/app.config";

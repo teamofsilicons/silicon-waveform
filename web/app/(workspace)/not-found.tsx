@@ -10,7 +10,7 @@ export default function WorkspaceNotFound() {
       layout="inset"
       icon={<SearchX strokeWidth={1.5} />}
       title="This is not here"
-      actions={<ButtonLink href={appConfig.home}>Back to {appConfig.nav[0]?.label ?? appConfig.name}</ButtonLink>}
+      actions={<ButtonLink href={appConfig.home}>{`Back to ${appConfig.nav[0]?.label ?? appConfig.name}`}</ButtonLink>}
     >
       <p>It may have been deleted, or it was never shared with your account. If someone shared it with you, ask them to check the c: or si: id they used.</p>
     </Problem>

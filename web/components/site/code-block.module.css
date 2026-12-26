@@ -1,4 +1,4 @@
-/* Code blocks on the public pages: Arc's code-block anatomy and colour roles (components/silicon-ui/code-block), as on the
+/* Code blocks on the public pages: Silicon UI's code-block anatomy and colour roles (its --syntax-* tokens), as on the
    developer site (developer/components/docs/code-block.module.css). */
 .block {
   --sq-r: var(--radius-control);
@@ -32,7 +32,11 @@
 .title { overflow: hidden; color: var(--text-secondary); font-family: var(--font-pixel); font-size: .6875rem; letter-spacing: .02em; text-overflow: ellipsis; white-space: nowrap; }
 .language::before { content: "·"; margin-right: var(--space-2); color: var(--border-strong); }
 .languageOnly, .language { flex: none; color: var(--text-muted); font-family: var(--font-pixel); font-size: .6875rem; letter-spacing: .02em; }
-.copy { flex: none; }
+/* The copy button looks like Silicon UI's CopyButton (icon-only, plain). That one is client code and the package does not
+   give out its styles, so these few lines repeat them for the plain markup the island drives. */
+.copy { display: inline-flex; width: var(--control-height-sm); min-height: var(--control-height-sm); flex: none; align-items: center; justify-content: center; border: 1px solid transparent; padding: 0; background: transparent; color: var(--text-secondary); cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-spring) var(--ease-spring); }
+.copy:active { transform: scale(.96); transition-duration: var(--duration-fast), var(--duration-fast), var(--duration-instant); transition-timing-function: var(--ease-standard); }
+@media (hover: hover) and (pointer: fine) { .copy:hover { background: var(--surface-muted); color: var(--foreground); } }
 /* The copy button's two icons share one cell; the island sets data-state="copied" for a moment after a copy. */
 .copyIcon { display: grid; width: 16px; height: 16px; place-items: center; }
 .copyIcon > svg { grid-area: 1 / 1; transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-spring) var(--ease-spring); }
@@ -86,15 +90,15 @@
 .chevron { color: var(--text-muted); transition: transform var(--duration-standard) var(--ease-spring); }
 .expand[aria-expanded="true"] .chevron { transform: rotate(180deg); }
 
-/* Colour roles, as in Arc's code block: each has contrast in both themes; colour supports, never replaces, the text. */
+/* Colour roles, as in Silicon UI's code block: each has contrast in both themes; colour supports, never replaces, the text. */
 .comment { color: var(--text-muted); font-style: italic; }
-.string { color: oklch(46% .13 150); }
-.number { color: oklch(50% .14 55); }
-.keyword { color: oklch(48% .15 285); }
-.type { color: oklch(46% .13 230); }
-.function { color: oklch(43% .12 25); }
-.property { color: oklch(44% .12 85); }
-.tag { color: oklch(46% .13 230); }
+.string { color: var(--syntax-string); }
+.number { color: var(--syntax-number); }
+.keyword { color: var(--syntax-keyword); }
+.type { color: var(--syntax-type); }
+.function { color: var(--syntax-function); }
+.property { color: var(--syntax-property); }
+.tag { color: var(--syntax-type); }
 .punctuation { color: var(--text-secondary); }
 
 @media (max-width: 520px) {
@@ -102,4 +106,4 @@
   .pre { padding: var(--space-3) var(--space-4); }
   .header { padding-left: var(--space-3); }
 }
-@media (prefers-reduced-motion: reduce) { .expand, .chevron, .copyIcon > svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .copy, .expand, .chevron, .copyIcon > svg { transition: none; } .copy:active { transform: none; } }

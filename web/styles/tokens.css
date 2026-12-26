@@ -1,5 +1,5 @@
 /*
- * The Silicon look, mapped onto Silicon UI's semantic tokens (components/silicon-ui/foundation.css, imported first): the
+ * The Silicon look, mapped onto Silicon UI's semantic tokens (@teamofsilicons/silicon-ui/styles.css, imported first): the
  * look of Silicon Writings (writings.teamofsilicons.com), teamofsilicons.com and the Silicon Apps store. Warm paper,
  * near-black ink, one calm blue, Hedvig Letters Serif for titles, BDO Grotesk for everything you read and press, and
  * Geist Pixel Square for small labels.
@@ -74,6 +74,10 @@
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
   --tracking-display: -.01em;
   --tracking-body: 0;
+
+  /* Profile photos are rounded squares, in Silicon UI's Avatar and in its account menu (its own default is a circle). */
+  --avatar-radius: 30%;
+  --avatar-corner-shape: squircle;
 
   /* Squircle tuning: corner-shape radius multiplier (matches Figma's 60 % corner smoothing). See styles/squircle.css. */
   --sq-k: 1.6;
@@ -153,7 +157,7 @@
    quiet and only a little rounded, as on Writings. */
 :root {
   --space-1: var(--space-tight); --space-2: var(--space-related); --space-3: var(--space-group);
-  --space-4: var(--space-inset); --space-5: var(--space-comfort); --space-6: 1.5rem;
+  --space-4: var(--space-inset); --space-5: 20px; --space-6: 1.5rem;
   --space-8: 2rem; --space-10: 2.5rem; --space-12: 3rem; --space-16: 4rem; --space-20: 5rem; --space-24: 6rem;
   --radius-panel: 14px; --radius-surface: 18px; --radius-pill: 9999px;
 }
