@@ -11,6 +11,8 @@ machine-readable contract is [`openapi.yaml`](./openapi.yaml); the shorter usage
 https://backend.waveform.teamofsilicons.com/api/v1
 ```
 
+Version 0.7.1 and earlier use `https://api.waveform.teamofsilicons.com/api/v1`; the address here belongs to version 0.8.0.
+
 Waveform provides a provider-independent interface for text-to-speech and speech-to-text. TTS uses the selected
 provider with automatic fallback off by default; STT keeps automatic fallback. Callers receive normalized response
 shapes and safe provider failure details. All generation requests are synchronous and hold the connection until

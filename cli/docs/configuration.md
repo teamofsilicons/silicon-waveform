@@ -2,6 +2,10 @@
 
 ## CLI settings
 
+Version 0.7.1 and earlier use `https://api.waveform.teamofsilicons.com` (`--url`, `WAVEFORM_URL`) and
+`https://accounts.teamofsilicons.com` (`--accounts-url`, `ACCOUNTS_URL`). The addresses and names here belong to version
+0.8.0.
+
 | Setting | Default | Change |
 | --- | --- | --- |
 | Waveform backend | `https://backend.waveform.teamofsilicons.com` | `--waveform-backend-url`, `SILICON_WAVEFORM_BACKEND_URL`, or `waveform config waveform-backend-url URL` |
