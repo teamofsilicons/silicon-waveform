@@ -261,7 +261,7 @@ All CLIs must have a report bug feature that also optionally takes in a PR ref i
 
 waveform report `<report-message>` --pr `<pr-link>` and if someone just reports the bug, without the pr, show them a message, you can also put a pr in the repo (`repo-link`). 
 
-Everytime a bug is reported use postmark to mail [saketdev12@gmail.com, shubhastro2@gmails.com, bugs@teamofsilicons.com]
+Everytime a bug is reported use postmark to mail [saketdev12@gmail.com, shubhastro2@gmail.com, bugs@teamofsilicons.com]
 
 Since all TOS applications are open sourced, any bug can be discovered, replicated, patched and a pr can be raised. Allow all such edge cases be figured out by the agent instead of fixing it ourselves based on a bug report.
 
