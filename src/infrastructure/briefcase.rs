@@ -667,7 +667,9 @@ impl BriefcasePort for BriefcaseHttp {
                 .ok_or(BriefcaseError::UnsupportedMediaType)?
                 .parse()
                 .map_err(|_| BriefcaseError::UnsupportedMediaType)?;
-            let mut bytes = Vec::new();
+            // The whole size at once: a growing buffer would need up to three times as much.
+            let expected = response.content_length().unwrap_or_default().min(limit);
+            let mut bytes = Vec::with_capacity(usize::try_from(expected).unwrap_or_default());
             while let Some(chunk) = response
                 .chunk()
                 .await

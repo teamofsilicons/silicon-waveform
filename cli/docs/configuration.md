@@ -74,6 +74,8 @@ Waveform's app at Silicon Accounts needs:
 | `WAVEFORM_IDEMPOTENCY_DIGEST_KEY` | required | Independent secret of at least 32 bytes. Keep it through rotations for the idempotency retention. |
 | `WAVEFORM_SPEECH_FIXTURES` | `false` | Development and CI only (refused in production): every speech request returns the prerecorded fixtures instead of calling a paid provider. |
 | `WAVEFORM_SPEECH_FIXTURES_DELAY_SECONDS` | `0` | Only with the fixtures: how long each prerecorded answer takes, to test slow requests. |
+| `WAVEFORM_MAX_LOADED_MEDIA_BYTES` | `209715200` | Recordings one copy holds in memory together (200 MB: eight of the largest, or many small ones). More transcriptions wait for their turn within their deadline. |
+| `WAVEFORM_AUDIO_MAX_PROCESSES` | `4` | FFmpeg processes of one copy at the same time. More requests wait. |
 | `WAVEFORM_DATABASE_MAX_CONNECTIONS` | `5` with `serve`, `16` without a command | The most database connections of one copy. |
 | `WAVEFORM_SHUTDOWN_DELAY_SECONDS` | `5` with `serve`, `0` without a command | After SIGTERM, how long new requests are still taken while `/readyz` already says no (0–60). |
 | `WAVEFORM_SHUTDOWN_TIMEOUT_SECONDS` | `580` with `serve`, `30` without a command | How long running requests and background work may take after SIGTERM, all together (up to 900). |

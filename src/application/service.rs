@@ -8,11 +8,15 @@ use std::{
 use thiserror::Error;
 use url::Url;
 
-use super::ports::{
-    AccountsError, AccountsPort, AudioNormalizationError, AudioNormalizer, BriefcaseError,
-    BriefcaseFileAccessRequest, BriefcasePort, HeldAudio, HeldAudioStore, IdempotencyStore,
-    IdempotencyStoreError, LeaseIdGenerator, ReadSourceMediaRequest, SpeechToTextProvider,
-    StorageAuthorityError, StorageAuthorityPort, StoreGeneratedAudioRequest, TextToSpeechProvider,
+use super::{
+    media_memory::MediaMemory,
+    ports::{
+        AccountsError, AccountsPort, AudioNormalizationError, AudioNormalizer, BriefcaseError,
+        BriefcaseFileAccessRequest, BriefcasePort, HeldAudio, HeldAudioStore, IdempotencyStore,
+        IdempotencyStoreError, LeaseIdGenerator, ReadSourceMediaRequest, SpeechToTextProvider,
+        StorageAuthorityError, StorageAuthorityPort, StoreGeneratedAudioRequest,
+        TextToSpeechProvider,
+    },
 };
 use crate::domain::{
     auth::{
@@ -36,6 +40,9 @@ use crate::domain::{
         TtsRequest, TtsResult,
     },
 };
+
+/// Recorded audio held in memory at the same time, unless configured: eight of the largest.
+pub const DEFAULT_MEDIA_MEMORY_BYTES: usize = 200 * 1024 * 1024;
 
 /// Authenticated transport context shared by both speech operations.
 #[derive(Clone, Debug)]
@@ -191,6 +198,7 @@ pub struct WaveformService {
     provider_keys: Option<Arc<dyn crate::application::ports::ProviderKeyStore>>,
     voice_profiles: Option<Arc<dyn crate::application::ports::VoiceProfileStore>>,
     provider_orders: Option<Arc<dyn crate::application::ports::ProviderOrderStore>>,
+    media_memory: MediaMemory,
 }
 
 impl WaveformService {
@@ -239,7 +247,15 @@ impl WaveformService {
             provider_keys: None,
             voice_profiles: None,
             provider_orders: None,
+            media_memory: MediaMemory::new(DEFAULT_MEDIA_MEMORY_BYTES),
         })
+    }
+
+    /// Sets how much recorded audio is held in memory at the same time.
+    #[must_use]
+    pub fn with_media_memory(mut self, bytes: usize) -> Self {
+        self.media_memory = MediaMemory::new(bytes);
+        self
     }
 
     /// Enables personal provider keys.
@@ -1041,6 +1057,12 @@ impl WaveformService {
         let proof = self
             .briefcase_authority(authorization, subject_token)
             .await?;
+        // Kept until this function ends. The wait counts towards the request's own deadline.
+        let mut memory = self
+            .media_memory
+            .reserve(self.policy.source_media_size_limit.get())
+            .await
+            .ok_or(WaveformError::Internal)?;
         let media = self
             .with_renewal(authorization, subject_token, proof, |proof| {
                 self.storage
@@ -1054,6 +1076,7 @@ impl WaveformService {
             })
             .await
             .map_err(map_renewal_error)?;
+        memory.shrink_to(media.len());
 
         let source_duration = self
             .audio_normalizer

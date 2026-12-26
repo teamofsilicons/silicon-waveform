@@ -314,6 +314,8 @@ pub struct AudioSettings {
     pub max_output_bytes: usize,
     /// Constant MP3 output bitrate in kilobits per second.
     pub bitrate_kbps: u16,
+    /// `FFmpeg` processes of one copy at the same time.
+    pub max_processes: usize,
 }
 
 /// PostgreSQL-backed idempotency lifecycle settings.
@@ -340,6 +342,8 @@ pub struct LimitSettings {
     pub max_text_chars: usize,
     /// Maximum source-media size accepted by speech-to-text.
     pub max_media_bytes: usize,
+    /// Source media one copy holds in memory at the same time; more requests wait.
+    pub max_loaded_media_bytes: usize,
 }
 
 /// Process tracing settings.
@@ -766,6 +770,13 @@ fn load_limits(source: &impl EnvironmentSource) -> Result<LimitSettings, Setting
             1_024,
             MAX_MEDIA_BYTES,
         )?,
+        max_loaded_media_bytes: usize_in_range(
+            source,
+            "WAVEFORM_MAX_LOADED_MEDIA_BYTES",
+            crate::application::service::DEFAULT_MEDIA_MEMORY_BYTES,
+            MAX_MEDIA_BYTES,
+            1 << 40,
+        )?,
     })
 }
 
@@ -1004,6 +1015,13 @@ fn load_audio(source: &impl EnvironmentSource) -> Result<AudioSettings, Settings
             MAX_MEDIA_BYTES,
         )?,
         bitrate_kbps: u16_in_range(source, "WAVEFORM_AUDIO_BITRATE_KBPS", 128, 32, 320)?,
+        max_processes: usize_in_range(
+            source,
+            "WAVEFORM_AUDIO_MAX_PROCESSES",
+            crate::infrastructure::audio::DEFAULT_MAX_PROCESSES,
+            1,
+            1_024,
+        )?,
     };
     if settings.ffmpeg_path.as_os_str().is_empty() {
         return Err(invalid("WAVEFORM_FFMPEG_PATH", "must not be empty"));

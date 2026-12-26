@@ -371,6 +371,7 @@ async fn compose_and_serve(
         max_output_bytes: settings.audio.max_output_bytes,
         bitrate_kbps: settings.audio.bitrate_kbps,
         timeout: settings.audio.timeout,
+        max_processes: settings.audio.max_processes,
     }));
     let audio_port: Arc<dyn AudioNormalizer> = audio.clone();
 
@@ -436,6 +437,7 @@ async fn compose_and_serve(
         policy,
     )
     .map_err(|_| RuntimeError::ServiceConfiguration)?
+    .with_media_memory(settings.limits.max_loaded_media_bytes)
     .with_voice_profiles(control.clone())
     .with_provider_orders(control.clone());
     if !settings.public.speech_fixtures {
