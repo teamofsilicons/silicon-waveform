@@ -55,7 +55,7 @@ practice_stand_ins:        # made-up values are fine, but three have to look rig
   - WAVEFORM_OPENAI_API_KEY
   - WAVEFORM_DEEPGRAM_API_KEY
 calls: [accounts, briefcase]                    # and Gemini, ElevenLabs, OpenAI, Deepgram and Postmark outside
-size: { cpu: 100m, memory: 128Mi, memory_limit: 512Mi, tmp: 16Mi }
+size: { cpu: 100m, memory: 128Mi, memory_limit: 1Gi, tmp: 16Mi }
 scale: { min: 1, max: 6, cpu_percent: 70 }
 max_request_mb: 1          # text and links only; audio comes from Briefcase
 max_request_seconds: 605   # a long recording may take the speech providers ten minutes

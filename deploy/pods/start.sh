@@ -37,7 +37,7 @@ sql() { docker exec $n-db psql -U waveform -Atc "$1"; }
 # .localhost, and only outside production; so are prerecorded speech and its delay.
 settings=(
   --network $n --read-only --tmpfs /tmp:size=16m --cap-drop ALL --security-opt no-new-privileges
-  --memory 512m --memory-swap 512m -v $n-certs:/certs:ro -e SSL_CERT_FILE=/certs/ca.pem
+  --memory 1g --memory-swap 1g -v $n-certs:/certs:ro -e SSL_CERT_FILE=/certs/ca.pem
   -e WAVEFORM_ENVIRONMENT=development -e WAVEFORM_REQUIRE_FULL_PROVIDER_CHAIN=false -e WAVEFORM_SPEECH_FIXTURES=true
   -e WAVEFORM_DATABASE_URL=postgres://waveform@$n-db/waveform
   -e SILICON_WAVEFORM_BACKEND_URL=https://backend.waveform.example.test

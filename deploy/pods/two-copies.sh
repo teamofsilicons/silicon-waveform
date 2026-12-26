@@ -61,6 +61,32 @@ every_call() {
   copy 1 "${quick[@]}"; copy 2 "${quick[@]}"
   step every_call
 }
+# The database of version 0.7.1 is this one without migration 21, which only adds a table.
+upgrade() {
+  docker rm -f $n-2 > /dev/null 2>&1 || true
+  copy 1 "${quick[@]}"
+  step two_copies before_update
+  docker stop -t 60 $n-1 > /dev/null
+  docker exec $n-db psql -U waveform -d postgres -qc "CREATE DATABASE old TEMPLATE waveform" -c "CREATE DATABASE twenty"
+  docker exec $n-db psql -U waveform -d old -v ON_ERROR_STOP=1 -qc "DROP TABLE waveform_shared_limits" -c "DELETE FROM _sqlx_migrations WHERE version=21"
+  local file number
+  for file in migrations/*.sql; do
+    number=${file#migrations/}
+    [ "${number%%_*}" -gt 20 ] || docker exec -i $n-db psql -U waveform -d twenty -v ON_ERROR_STOP=1 -q -1 -f - < "$file" > /dev/null
+  done
+  tables() { docker exec $n-db pg_dump -U waveform --schema-only --exclude-table=_sqlx_migrations "$1" | grep -v '^\\' | shasum; }
+  [ "$(tables old)" = "$(tables twenty)" ] || { echo "  FAIL  migrations 1 to 20 make another database"; exit 1; }
+  echo "  ok    this database looks exactly as migrations 1 to 20 make it"
+  rows() { docker exec $n-db pg_dump -U waveform --data-only --exclude-table=_sqlx_migrations --exclude-table=waveform_shared_limits old | grep -v '^\\' | sort; }
+  local before after; before=$(rows)
+  local old=(-e WAVEFORM_DATABASE_URL=postgres://waveform@$n-db/old)
+  docker run --rm "${settings[@]}" "${old[@]}" "$image" migrate
+  after=$(rows)
+  [ "$before" = "$after" ] || { echo "  FAIL  migrate changed rows"; diff <(echo "$before") <(echo "$after") | cut -c1-200 | head; exit 1; }
+  echo "  ok    migrate leaves all $(echo "$after" | grep -c '	') rows as they are"
+  copy 1 "${paid[@]}" "${old[@]}"
+  step two_copies after_update
+}
 together() {
   copy 1 "${quick[@]}"; copy 2 "${quick[@]}"
   step two_copies together
@@ -112,13 +138,14 @@ part migrate "The database is brought up to date by its own command"
 part without_accounts "Both copies start while Silicon Accounts does not answer"
 services
 part every_call "Every API call"
-part together "Two copies work as one"
+part upgrade "The database of version 0.7.1 gets the update, with its data"
 part stopped "Copy 1 is told to stop in the middle of long requests"
 part interrupted "Copy 1 may not take long enough"
 part killed "Copy 1 is killed without a warning"
 part account_check "The check for deleted accounts"
 part practice "A practice copy of the live data does no timed work"
 part again "Both start again with nothing kept, and end by themselves"
+part together "Two copies work as one"
 
 echo
 if [ ${#failures[@]} != 0 ]; then

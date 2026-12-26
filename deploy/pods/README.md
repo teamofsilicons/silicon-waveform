@@ -58,10 +58,10 @@ bash deploy/pods/test.sh IMAGE   # against a finished image
 It needs only Docker. It starts Postgres, the stand-ins, and two copies with a read-only disk and without administrator rights. No real provider is asked, so nothing is paid. It opens no port and removes everything it started. All parts run, also after a failure, and it ends with an error if anything failed. It checks:
 
 1. Every API call, right and wrong.
-2. What one copy saves, the other has at once: history, kept audio, answers, sign-outs, limits.
-3. Timed work happens once: mails and account checks.
-4. A copy is told to stop in the middle of long requests, and none of them fails. When they take too long for it, they say so, and recordings at the provider are deleted. A copy that is killed loses nothing that was saved.
-5. Both copies start again with nothing kept, and everything is still there. They also start while Silicon Accounts does not answer.
+2. `migrate` on an empty database, and on the database of version 0.7.1 with its data: no row changes, and history, kept audio, settings, provider keys and sign-outs go on working.
+3. A copy is told to stop in the middle of long requests, and none of them fails. When they take too long for it, they say so, and recordings at the provider are deleted. A copy that is killed loses nothing that was saved.
+4. The copies start again with nothing kept, and everything is still there. They also start while Silicon Accounts does not answer.
+5. Two copies work as one: what one saves, the other has at once (history, kept audio, answers, sign-outs, limits), and timed work such as mails and account checks happens once.
 6. A practice copy (`WAVEFORM_TIMED_WORK=false`) mails, checks and deletes nothing.
 
 Left out, because Waveform has none: live connections, and files outside the database.

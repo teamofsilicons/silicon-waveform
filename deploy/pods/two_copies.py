@@ -29,7 +29,7 @@ def without_accounts():
 
 def saved():
     print("1. What one copy saves, the other has at once")
-    ada = signed_in(1)
+    ada = signed_in(10)
     until(lambda: call(1, "GET", "/api/v1/me", ada).status == 200, 30, "copy 1 finds Silicon Accounts by itself")
     until(lambda: call(2, "GET", "/api/v1/me", ada).status == 200, 30, "copy 2 finds Silicon Accounts by itself")
     check(True, "one sign-in works on both copies")
@@ -43,7 +43,7 @@ def saved():
 
 def kept():
     print("1. Audio that Waveform keeps itself")
-    interface = by_proof(1)
+    interface = by_proof(10)
     held = speak(1, interface, "held-speech")
     check(held.status == 200 and held.body["storage"]["status"] == "held", "copy 1 makes speech for another app and keeps it", held)
     path = "/api/v1/audio/" + held.body["request_id"]
@@ -90,7 +90,7 @@ def signed_out():
 
 def mailed_once():
     print("3. Timed work happens once")
-    ada, before = signed_in(1), len(mails())
+    ada, before = signed_in(10), len(mails())
     slow(2)  # longer in the mail service, so that both timers come by meanwhile
     for n in range(4):
         sent = call(1 + n % 2, "POST", "/api/v1/reports", ada, {"message": f"Report {n}", "client_version": "test"}, f"report-{n}")
@@ -243,10 +243,48 @@ def again():
     until(lambda: call(1, "GET", "/api/v1/me", ada).status == 200, 30, "copy 1 answers")
     jobs = [call(copy, "GET", "/api/v1/jobs?limit=100", ada).body["items"] for copy in COPY]
     check(jobs[0] == jobs[1] and len(jobs[0]) >= 4, f"the history of {len(jobs[0])} requests is still there on both", jobs)
-    held = speak(1, interface, "held-speech")
+    held = speak(1, interface, "through-ffmpeg", "5 seconds")
+    check(held.body.get("request_id") in [job["id"] for job in jobs[0]], "a repeated request gets its answer from then", held)
     audio = call(2, "GET", "/api/v1/audio/" + held.body["request_id"], interface)
     check(audio.status == 200 and len(audio.raw) > 1000, "the audio Waveform kept is still there", audio)
-    check(call(2, "GET", "/api/v1/jobs?account=c:nobody-99", signed_in(4)).status == 404, "a new sign-in works after the sign-out")
+
+
+SAVED_KEY = "made-up-key-saved-before-the-update"
+
+
+def before_update():
+    """Fills the tables that matter for the account U30: history, answers, kept audio, settings, a provider key, a Briefcase proof."""
+    ada, interface = signed_in(30), by_proof(30)
+    until(lambda: call(1, "GET", "/api/v1/me", ada).status == 200, 30, "the copy answers")
+    stored, held = speak(1, ada, "before-update"), speak(1, interface, "held-before-update")
+    check([one.body["storage"]["status"] for one in (stored, held)] == ["stored", "held"], "two speeches, one in Briefcase and one kept by Waveform", stored)
+    audio = call(1, "GET", "/api/v1/audio/" + held.body["request_id"], interface).raw
+    check(transcribe(1, ada, "written-before-update", briefcase_file(30, audio)).status == 200, "a recording")
+    check(call(1, "PATCH", "/api/v1/preferences", ada, {"tts_order": ["gemini", "openai", "elevenlabs"]}).status == 200, "settings")
+    check(call(1, "PUT", "/api/v1/provider-keys/gemini", ada, {"api_key": SAVED_KEY}).status == 204, "a provider key")
+    check(call(1, "GET", "/api/v1/me", signed_in(31)).status == 200, "somebody else")
+    told = webhook(1, "membership.signed_out", {"uuid": "U31", "membership_id": "waveform:U31", "reason": "signed_out"})
+    check(told.status == 200, "who signs out", told)
+
+
+def after_update():
+    ada, interface = signed_in(30), by_proof(30)
+    until(lambda: call(1, "GET", "/api/v1/me", ada).status == 200, 30, "the copy answers")
+    before, proofs = provider()["spoken"], counts().get("POST /v1/proofs/user-verification")
+    jobs = call(1, "GET", "/api/v1/jobs", ada).body["items"]
+    check([(job["operation"], job["status"]) for job in jobs] == [("stt", "completed"), ("tts", "completed"), ("tts", "completed")], "the history is there", jobs)
+    stored, held = speak(1, ada, "before-update"), speak(1, interface, "held-before-update")
+    check([one.body.get("request_id") for one in (held, stored)] == [job["id"] for job in jobs[1:]] and provider()["spoken"] == before,
+          "a request from before the update gets its answer from then, and is not paid again", (stored, held))
+    audio = call(1, "GET", "/api/v1/audio/" + jobs[1]["id"], interface)
+    check(audio.status == 200 and len(audio.raw) > 1000, "the audio Waveform kept is there", audio)
+    settings = call(1, "GET", "/api/v1/preferences", ada)
+    check(settings.body["tts_order"] == ["gemini", "openai", "elevenlabs"], "the settings are there", settings)
+    fresh = speak(1, ada, "after-update")
+    check(fresh.status == 200 and provider()["key"] == SAVED_KEY, "the saved provider key can be read and is used", (fresh, provider()["key"]))
+    check(fresh.body["storage"]["status"] == "stored" and counts().get("POST /v1/proofs/user-verification") == proofs, "and so is the access to Briefcase", fresh)
+    check(call(1, "GET", "/api/v1/me", signed_in(31, "&age=600")).status == 401, "who signed out before the update stays out")
+    check(call(1, "GET", "/api/v1/me", signed_in(31)).status == 200, "and can sign in again")
 
 
 def account_check():

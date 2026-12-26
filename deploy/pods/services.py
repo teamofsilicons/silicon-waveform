@@ -231,6 +231,7 @@ class Provider(Json):
         speaks = isinstance(asked, str)
         with lock:
             provider["spoken" if speaks else "written"] += 1
+            provider["key"] = self.headers["x-goog-api-key"]
         time.sleep(slow["provider"])
         if speaks:
             seconds = int((re.search(r"(\d+) seconds", asked) or [0, 2])[1])
