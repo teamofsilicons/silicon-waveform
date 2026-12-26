@@ -197,7 +197,7 @@ impl FfmpegAudioNormalizer {
     }
 }
 
-/// How every FFmpeg starts. Without the two numbers it starts a thread for every core of the
+/// How every `FFmpeg` starts. Without the two numbers it starts a thread for every core of the
 /// server it runs on; sound is not converted any faster by that.
 const FFMPEG_START: [&str; 10] = [
     "-hide_banner",
