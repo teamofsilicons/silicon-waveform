@@ -6,7 +6,7 @@
 //! without provider keys. They return the prerecorded clips and transcript
 //! whose wording `UNDERSTANDING.md` prescribes.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -305,11 +305,66 @@ impl TextToSpeechProvider for DatabaseFixtureTtsProvider {
     }
 }
 
-/// Runtime fixtures load the prescribed audio from the authoritative database.
-pub(crate) fn database_provider_chains(pool: &sqlx::PgPool) -> FixtureProviderChains {
-    let (mut tts, stt) = provider_chains();
+/// A provider that takes its time, to test what happens to long requests.
+struct Slow<P: ?Sized>(Duration, Arc<P>);
+
+#[async_trait]
+impl TextToSpeechProvider for Slow<dyn TextToSpeechProvider> {
+    fn name(&self) -> ProviderName {
+        self.1.name()
+    }
+
+    fn with_api_key(&self, key: secrecy::SecretString) -> Option<Arc<dyn TextToSpeechProvider>> {
+        Some(Arc::new(Self(self.0, self.1.with_api_key(key)?)))
+    }
+
+    async fn synthesize(
+        &self,
+        request: TtsProviderRequest,
+        request_id: RequestId,
+    ) -> Result<AudioArtifact, ProviderError> {
+        tokio::time::sleep(self.0).await;
+        self.1.synthesize(request, request_id).await
+    }
+}
+
+#[async_trait]
+impl SpeechToTextProvider for Slow<dyn SpeechToTextProvider> {
+    fn name(&self) -> ProviderName {
+        self.1.name()
+    }
+
+    fn with_api_key(&self, key: secrecy::SecretString) -> Option<Arc<dyn SpeechToTextProvider>> {
+        Some(Arc::new(Self(self.0, self.1.with_api_key(key)?)))
+    }
+
+    async fn transcribe(
+        &self,
+        request: SttProviderRequest,
+        request_id: RequestId,
+    ) -> Result<SttProviderResult, ProviderError> {
+        tokio::time::sleep(self.0).await;
+        self.1.transcribe(request, request_id).await
+    }
+}
+
+/// Runtime fixtures load the prescribed audio from the authoritative database. Each answer takes
+/// `delay` (none, except in tests of long requests).
+pub(crate) fn database_provider_chains(
+    pool: &sqlx::PgPool,
+    delay: Duration,
+) -> FixtureProviderChains {
+    let (mut tts, mut stt) = provider_chains();
     for provider in &mut tts {
         *provider = Arc::new(DatabaseFixtureTtsProvider(pool.clone(), provider.name()));
+    }
+    if !delay.is_zero() {
+        for provider in &mut tts {
+            *provider = Arc::new(Slow(delay, provider.clone()));
+        }
+        for provider in &mut stt {
+            *provider = Arc::new(Slow(delay, provider.clone()));
+        }
     }
     (tts, stt)
 }

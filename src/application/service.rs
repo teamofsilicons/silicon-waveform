@@ -1164,13 +1164,14 @@ impl OperationLeaseGuard {
 
 impl Drop for OperationLeaseGuard {
     fn drop(&mut self) {
-        if let Some(release) = self.release.take()
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
+        if let Some(release) = self.release.take() {
             let store = self.store.clone();
-            runtime.spawn(async move {
+            // A copy that stops waits for this, so that another copy can take over at once.
+            crate::background::spawn(async move {
                 if store.release(release).await.is_err() {
-                    tracing::warn!("interrupted operation release failed; expiry recovery will reconcile history");
+                    tracing::warn!(
+                        "interrupted operation release failed; expiry recovery will reconcile history"
+                    );
                 }
             });
         }

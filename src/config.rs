@@ -77,8 +77,11 @@ pub struct ServerSettings {
     pub stt_deadline: Duration,
     /// Maximum requests admitted concurrently by one process.
     pub max_in_flight: NonZeroUsize,
-    /// Time allowed for in-flight work to drain during shutdown.
+    /// Time from the stop signal to the end of the process, everything included.
     pub shutdown_timeout: Duration,
+    /// How long after the stop signal new requests are still taken, while `/readyz` already says
+    /// 503 and the load balancer moves on to other copies.
+    pub shutdown_delay: Duration,
 }
 
 /// PostgreSQL pool and statement settings.
@@ -99,14 +102,9 @@ pub struct DatabaseSettings {
 /// Silicon Accounts integration settings.
 #[derive(Clone, Debug)]
 pub struct AccountsSettings {
-    /// Public origin of Silicon Accounts; access tokens carry it as `iss`. `None` when only the
-    /// backend is configured: `infrastructure::accounts::discover` then reads it from there.
-    pub public_url: Option<Url>,
-    /// Silicon Accounts' backend, which Waveform calls.
+    /// Silicon Accounts' backend, which Waveform calls. It says itself who issues its tokens;
+    /// that is never guessed from this address.
     pub api_url: Url,
-    /// Where the signing keys are, when Silicon Accounts said so itself (`jwks_uri`); otherwise
-    /// they are at the backend's `/.well-known/jwks.json`.
-    pub keys_url: Option<Url>,
     /// Waveform's app id: the `aud` of accepted access tokens.
     pub app_id: String,
     /// Waveform's app secret (server only).
@@ -119,18 +117,6 @@ pub struct AccountsSettings {
     pub timeout: Duration,
     /// Apps allowed to call Waveform with proofs, per scope.
     pub proof_issuers: ProofIssuers,
-}
-
-impl AccountsSettings {
-    /// The exact `iss` value Silicon Accounts puts in access tokens: the public
-    /// origin without a trailing slash. `None` until it is known; it is never
-    /// guessed from the backend address.
-    #[must_use]
-    pub fn issuer(&self) -> Option<String> {
-        self.public_url
-            .as_ref()
-            .map(|url| url.as_str().trim_end_matches('/').to_owned())
-    }
 }
 
 /// Proof scopes Waveform honours.
@@ -199,6 +185,8 @@ pub struct PublicSettings {
     pub base_url: Url,
     /// Development and CI only: replace every paid provider with the prerecorded fixtures.
     pub speech_fixtures: bool,
+    /// Tests only: how long a prerecorded answer takes.
+    pub speech_fixtures_delay: Duration,
 }
 
 /// Silicon Briefcase access and download settings.
@@ -363,6 +351,42 @@ pub struct LogSettings {
     pub json: bool,
 }
 
+impl DatabaseSettings {
+    /// Only the database's settings, for `waveform-api migrate`: it needs no other secret.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SettingsError`] for missing, malformed, or unsafe values.
+    pub fn from_env() -> Result<Self, SettingsError> {
+        let source = &ProcessEnvironment;
+        let environment = parse_or(source, "WAVEFORM_ENVIRONMENT", "development")?;
+        load_database(source, environment, &Defaults::SINGLE)
+    }
+}
+
+/// Defaults that differ between one copy among several and the single server of today.
+struct Defaults {
+    max_connections: u32,
+    shutdown_timeout: u64,
+    shutdown_delay: u64,
+}
+
+impl Defaults {
+    /// `waveform-api serve`. The time to stop covers the longest transcription but its last
+    /// seconds, and stays below the 600 seconds after which a pod is killed.
+    const POD: Self = Self {
+        max_connections: 5,
+        shutdown_timeout: 580,
+        shutdown_delay: 5,
+    };
+    /// The command without arguments, as the current server starts it.
+    const SINGLE: Self = Self {
+        max_connections: 16,
+        shutdown_timeout: 30,
+        shutdown_delay: 0,
+    };
+}
+
 /// Configuration loading or validation failure.
 #[derive(Debug, Error, Eq, PartialEq)]
 pub enum SettingsError {
@@ -393,12 +417,28 @@ impl Settings {
         Self::from_source(&ProcessEnvironment)
     }
 
+    /// Like [`Self::from_env`], with the defaults of one copy among several (`waveform-api serve`).
+    ///
+    /// # Errors
+    ///
+    /// The same as [`Self::from_env`].
+    pub fn from_env_for_pod() -> Result<Self, SettingsError> {
+        Self::from_source_with(&ProcessEnvironment, &Defaults::POD)
+    }
+
     fn from_source(source: &impl EnvironmentSource) -> Result<Self, SettingsError> {
+        Self::from_source_with(source, &Defaults::SINGLE)
+    }
+
+    fn from_source_with(
+        source: &impl EnvironmentSource,
+        defaults: &Defaults,
+    ) -> Result<Self, SettingsError> {
         let environment = parse_or(source, "WAVEFORM_ENVIRONMENT", "development")?;
         reject_renamed_variables(source)?;
         let limits = load_limits(source)?;
-        let server = load_server(source, &limits)?;
-        let database = load_database(source, environment)?;
+        let server = load_server(source, &limits, defaults)?;
+        let database = load_database(source, environment, defaults)?;
         let accounts = load_accounts(source, environment)?;
         let control = ControlSettings {
             encryption_key: optional_secret(source, "WAVEFORM_ENCRYPTION_KEY", 64, 64)?,
@@ -493,7 +533,15 @@ fn load_accounts(
     source: &impl EnvironmentSource,
     environment: RuntimeEnvironment,
 ) -> Result<AccountsSettings, SettingsError> {
-    let (public_url, api_url) = load_accounts_addresses(source, environment)?;
+    let api_url = accounts_origin(
+        "SILICON_ACCOUNTS_BACKEND_URL",
+        &value_or(
+            source,
+            "SILICON_ACCOUNTS_BACKEND_URL",
+            endpoints::ACCOUNTS_BACKEND,
+        )?,
+        environment,
+    )?;
     let app_id = bounded_string(
         "WAVEFORM_APP_ID",
         value_or(source, "WAVEFORM_APP_ID", "waveform")?,
@@ -515,9 +563,7 @@ fn load_accounts(
     let proof_issuers = ProofIssuers::parse(&value_or(source, "WAVEFORM_PROOF_ISSUERS", "")?)
         .map_err(|reason| invalid("WAVEFORM_PROOF_ISSUERS", reason))?;
     Ok(AccountsSettings {
-        public_url,
         api_url,
-        keys_url: None,
         app_id,
         app_secret: secret_required(source, "WAVEFORM_APP_SECRET", 1, MAX_SECRET_CHARS)?,
         webhook_secret,
@@ -525,32 +571,6 @@ fn load_accounts(
         timeout: duration_seconds(source, "WAVEFORM_ACCOUNTS_TIMEOUT_SECONDS", 5, 1, 60)?,
         proof_issuers,
     })
-}
-
-/// The public address (the tokens' issuer) and the backend of Silicon Accounts.
-///
-/// Only the backend is configured. The issuer of the public Silicon Accounts is known; for any
-/// other one it is left open and read from the backend itself, never guessed from its address.
-fn load_accounts_addresses(
-    source: &impl EnvironmentSource,
-    environment: RuntimeEnvironment,
-) -> Result<(Option<Url>, Url), SettingsError> {
-    const NAME: &str = "SILICON_ACCOUNTS_BACKEND_URL";
-    let backend = accounts_origin(
-        NAME,
-        &value_or(source, NAME, endpoints::ACCOUNTS_BACKEND)?,
-        environment,
-    )?;
-    let issuer = if backend.as_str().trim_end_matches('/') == endpoints::ACCOUNTS_BACKEND {
-        Some(accounts_origin(
-            NAME,
-            endpoints::ACCOUNTS_PAGES,
-            environment,
-        )?)
-    } else {
-        None
-    };
-    Ok((issuer, backend))
 }
 
 fn load_webhook_secret(
@@ -623,9 +643,18 @@ fn load_public(
             "must not be enabled in production: it replaces every paid speech provider with prerecorded fixtures",
         ));
     }
+    let speech_fixtures_delay =
+        duration_seconds(source, "WAVEFORM_SPEECH_FIXTURES_DELAY_SECONDS", 0, 0, 600)?;
+    if !speech_fixtures && !speech_fixtures_delay.is_zero() {
+        return Err(invalid(
+            "WAVEFORM_SPEECH_FIXTURES_DELAY_SECONDS",
+            "is for tests with WAVEFORM_SPEECH_FIXTURES only",
+        ));
+    }
     Ok(PublicSettings {
         base_url,
         speech_fixtures,
+        speech_fixtures_delay,
     })
 }
 
@@ -743,6 +772,7 @@ fn load_limits(source: &impl EnvironmentSource) -> Result<LimitSettings, Setting
 fn load_server(
     source: &impl EnvironmentSource,
     limits: &LimitSettings,
+    defaults: &Defaults,
 ) -> Result<ServerSettings, SettingsError> {
     let settings = ServerSettings {
         bind_addr: parse_or(source, "WAVEFORM_BIND_ADDR", "127.0.0.1:8080")?,
@@ -759,11 +789,24 @@ fn load_server(
         shutdown_timeout: duration_seconds(
             source,
             "WAVEFORM_SHUTDOWN_TIMEOUT_SECONDS",
-            30,
+            defaults.shutdown_timeout,
             1,
-            300,
+            900,
+        )?,
+        shutdown_delay: duration_seconds(
+            source,
+            "WAVEFORM_SHUTDOWN_DELAY_SECONDS",
+            defaults.shutdown_delay,
+            0,
+            60,
         )?,
     };
+    if settings.shutdown_delay >= settings.shutdown_timeout {
+        return Err(invalid(
+            "WAVEFORM_SHUTDOWN_DELAY_SECONDS",
+            "must be shorter than WAVEFORM_SHUTDOWN_TIMEOUT_SECONDS",
+        ));
+    }
     if settings.bind_addr.port() == 0 {
         return Err(invalid(
             "WAVEFORM_BIND_ADDR",
@@ -787,8 +830,14 @@ fn load_server(
 fn load_database(
     source: &impl EnvironmentSource,
     environment: RuntimeEnvironment,
+    defaults: &Defaults,
 ) -> Result<DatabaseSettings, SettingsError> {
-    let max_connections = nonzero_u32(source, "WAVEFORM_DATABASE_MAX_CONNECTIONS", 16, 256)?;
+    let max_connections = nonzero_u32(
+        source,
+        "WAVEFORM_DATABASE_MAX_CONNECTIONS",
+        defaults.max_connections,
+        256,
+    )?;
     let settings = DatabaseSettings {
         url: secret_required(source, "WAVEFORM_DATABASE_URL", 1, MAX_SECRET_CHARS)?,
         max_connections,
@@ -1514,14 +1563,9 @@ mod tests {
         assert_eq!(settings.environment, RuntimeEnvironment::Development);
         assert_eq!(settings.accounts.app_id, "waveform");
         assert_eq!(
-            settings.accounts.issuer().as_deref(),
-            Some("https://accounts.teamofsilicons.com")
-        );
-        assert_eq!(
             settings.accounts.api_url.as_str(),
             "https://backend.accounts.teamofsilicons.com/"
         );
-        assert!(settings.accounts.keys_url.is_none());
         assert!(settings.accounts.proof_issuers.is_empty());
         assert!(settings.accounts.webhook_secret.is_none());
         assert_eq!(settings.briefcase.app_id, "briefcase");
@@ -1556,7 +1600,6 @@ mod tests {
         );
         let settings = Settings::from_source(&environment)?;
 
-        assert_eq!(settings.accounts.issuer(), None);
         assert_eq!(settings.accounts.api_url.as_str(), "http://127.0.0.1:9589/");
         assert!(
             settings
@@ -1570,50 +1613,20 @@ mod tests {
     }
 
     #[test]
-    fn the_issuer_is_known_for_the_public_accounts_and_never_guessed_for_another()
-    -> Result<(), SettingsError> {
-        let addresses = |values: &[(&'static str, &str)]| {
-            let mut environment = TestEnvironment::valid();
-            for (name, value) in values {
-                environment.set(name, *value);
-            }
-            Settings::from_source(&environment).map(|settings| {
-                (
-                    settings.accounts.issuer(),
-                    settings.accounts.api_url.as_str().to_owned(),
-                )
-            })
-        };
-        let backend = "https://backend.accounts.teamofsilicons.com/";
-        for values in [&[][..], &[("SILICON_ACCOUNTS_BACKEND_URL", backend)]] {
-            assert_eq!(
-                addresses(values)?,
-                (
-                    Some("https://accounts.teamofsilicons.com".to_owned()),
-                    backend.to_owned()
-                )
-            );
-        }
-        assert_eq!(
-            addresses(&[(
-                "SILICON_ACCOUNTS_BACKEND_URL",
-                "https://backend.accounts.example"
-            )])?,
-            (None, "https://backend.accounts.example/".to_owned())
-        );
-        Ok(())
-    }
-
-    #[test]
     fn every_address_has_its_own_setting() -> Result<(), SettingsError> {
         let mut environment = TestEnvironment::valid();
         environment.set("SILICON_WAVEFORM_BACKEND_URL", "https://backend.example");
+        environment.set("SILICON_ACCOUNTS_BACKEND_URL", "https://accounts.example");
         environment.set("SILICON_BRIEFCASE_BACKEND_URL", "https://files.example");
         environment.set("SILICON_BRIEFCASE_URL", "https://links.example");
         let settings = Settings::from_source(&environment)?;
         assert_eq!(
             settings.public.base_url.as_str(),
             "https://backend.example/"
+        );
+        assert_eq!(
+            settings.accounts.api_url.as_str(),
+            "https://accounts.example/"
         );
         assert_eq!(
             settings.briefcase.base_url.as_str(),

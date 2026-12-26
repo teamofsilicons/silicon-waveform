@@ -5,7 +5,10 @@ pub mod headers;
 pub mod middleware;
 pub mod model;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use axum::{
     Json, Router,
@@ -26,9 +29,11 @@ use crate::{
     config::ServerSettings,
     domain::{
         capabilities::Capabilities,
+        error::WaveformError,
         identity::RequestId,
         speech::{SpeechValidationError, SttResult, TtsResult},
     },
+    shutdown::Stopping,
 };
 
 use self::{
@@ -45,6 +50,8 @@ const REPLAYED_HEADER: &str = "idempotency-replayed";
 const READINESS_MAX_IN_FLIGHT: usize = 8;
 const PUBLIC_CONTROL_DEADLINE: Duration = Duration::from_secs(10);
 const TRANSPORT_DEADLINE_ALLOWANCE: Duration = Duration::from_secs(5);
+const DATABASE_PROBE_INTERVAL: Duration = Duration::from_secs(1);
+const DATABASE_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Dependencies and deadlines shared by request handlers.
 #[derive(Clone)]
@@ -54,12 +61,14 @@ pub struct ApiState {
     readiness: ReadinessChecks,
     tts_deadline: Duration,
     stt_deadline: Duration,
+    stopping: Stopping,
+    database: Arc<DatabaseProbe>,
 }
 
 impl ApiState {
     /// Constructs immutable handler state.
     #[must_use]
-    pub const fn new(
+    pub fn new(
         service: Arc<WaveformService>,
         readiness: ReadinessChecks,
         tts_deadline: Duration,
@@ -68,9 +77,37 @@ impl ApiState {
         Self {
             control: None,
             service,
+            database: Arc::new(DatabaseProbe::new(readiness.idempotency.clone())),
             readiness,
             tts_deadline,
             stt_deadline,
+            stopping: Stopping::default(),
+        }
+    }
+
+    /// Follows the process while it stops.
+    #[must_use]
+    pub fn with_stopping(mut self, stopping: Stopping) -> Self {
+        self.stopping = stopping;
+        self
+    }
+
+    /// Runs one speech request within its deadline, as long as this copy can still finish it.
+    #[allow(clippy::result_large_err)] // at most once per speech request
+    async fn within<T>(
+        &self,
+        deadline: Duration,
+        request_id: RequestId,
+        work: impl Future<Output = Result<T, WaveformError>>,
+    ) -> Result<T, ApiError> {
+        tokio::select! {
+            biased;
+            finished = tokio::time::timeout(deadline, work) => match finished {
+                Ok(Ok(value)) => Ok(value),
+                Ok(Err(error)) => Err(ApiError::from_waveform(error, request_id)),
+                Err(_) => Err(ApiError::request_timeout(request_id)),
+            },
+            () = self.stopping.interrupted() => Err(ApiError::stopping(request_id)),
         }
     }
 
@@ -79,6 +116,37 @@ impl ApiState {
     pub fn with_control(mut self, control: Arc<crate::control::ControlState>) -> Self {
         self.control = Some(control);
         self
+    }
+}
+
+/// Answers `/readyz`: whether the database answers, asked at most once a second however often the
+/// address is called. Silicon Accounts, Briefcase, `FFmpeg` and the speech providers play no part.
+struct DatabaseProbe {
+    database: Arc<dyn IdempotencyStore>,
+    last: tokio::sync::Mutex<Option<(Instant, bool)>>,
+}
+
+impl DatabaseProbe {
+    fn new(database: Arc<dyn IdempotencyStore>) -> Self {
+        Self {
+            database,
+            last: tokio::sync::Mutex::new(None),
+        }
+    }
+
+    async fn answers(&self) -> bool {
+        let mut last = self.last.lock().await;
+        if let Some((asked, answered)) = *last
+            && asked.elapsed() < DATABASE_PROBE_INTERVAL
+        {
+            return answered;
+        }
+        let answered = matches!(
+            tokio::time::timeout(DATABASE_PROBE_TIMEOUT, self.database.check_ready()).await,
+            Ok(Ok(()))
+        );
+        *last = Some((Instant::now(), answered));
+        answered
     }
 }
 
@@ -140,12 +208,15 @@ pub fn router(state: ApiState, server: &ServerSettings) -> Router {
     ];
 
     let control = state.control.clone();
+    let stopping = state.stopping.clone();
     let router = Router::new()
         .route("/api/v1/tts", post(synthesize))
         .route("/api/v1/stt", post(transcribe))
         .route("/api/v1/capabilities", get(capabilities))
         .route("/health/live", get(liveness))
         .route("/health/ready", get(readiness))
+        .route("/healthz", get(alive))
+        .route("/readyz", get(can_work))
         .method_not_allowed_fallback(method_not_allowed)
         .fallback(not_found)
         .with_state(state);
@@ -157,6 +228,10 @@ pub fn router(state: ApiState, server: &ServerSettings) -> Router {
         router
     };
     router
+        .layer(axum_middleware::from_fn_with_state(
+            stopping,
+            middleware::close_when_stopping,
+        ))
         .layer(DefaultBodyLimit::max(server.json_body_limit))
         .layer(axum_middleware::from_fn_with_state(
             limiters,
@@ -206,15 +281,10 @@ async fn synthesize(
         credentials: headers.credentials,
         idempotency_key: headers.idempotency_key,
     };
-    match tokio::time::timeout(
-        state.tts_deadline,
-        state.service.synthesize(context, request),
-    )
-    .await
-    {
-        Ok(Ok(response)) => tts_success(response),
-        Ok(Err(error)) => ApiError::from_waveform(error, request_id).into_response(),
-        Err(_) => ApiError::request_timeout(request_id).into_response(),
+    let work = state.service.synthesize(context, request);
+    match state.within(state.tts_deadline, request_id, work).await {
+        Ok(response) => tts_success(response),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -252,15 +322,10 @@ async fn transcribe(
         credentials: headers.credentials,
         idempotency_key: headers.idempotency_key,
     };
-    match tokio::time::timeout(
-        state.stt_deadline,
-        state.service.transcribe(context, request),
-    )
-    .await
-    {
-        Ok(Ok(response)) => stt_success(response),
-        Ok(Err(error)) => ApiError::from_waveform(error, request_id).into_response(),
-        Err(_) => ApiError::request_timeout(request_id).into_response(),
+    let work = state.service.transcribe(context, request);
+    match state.within(state.stt_deadline, request_id, work).await {
+        Ok(response) => stt_success(response),
+        Err(error) => error.into_response(),
     }
 }
 
@@ -275,6 +340,27 @@ async fn capabilities(headers: HeaderMap) -> Response {
 async fn liveness(headers: HeaderMap) -> Response {
     let request_id = headers::request_id(&headers);
     health_response(StatusCode::OK, "live", request_id)
+}
+
+/// `/healthz`: the program runs. Asks nobody.
+async fn alive(headers: HeaderMap) -> Response {
+    health_response(StatusCode::OK, "ok", headers::request_id(&headers))
+}
+
+/// `/readyz`: this copy can take requests, so it is not stopping and its database answers.
+async fn can_work(State(state): State<ApiState>, headers: HeaderMap) -> Response {
+    let request_id = headers::request_id(&headers);
+    if state.stopping.is_draining() {
+        health_response(StatusCode::SERVICE_UNAVAILABLE, "stopping", request_id)
+    } else if state.database.answers().await {
+        health_response(StatusCode::OK, "ready", request_id)
+    } else {
+        health_response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "database_unavailable",
+            request_id,
+        )
+    }
 }
 
 async fn readiness(State(state): State<ApiState>, headers: HeaderMap) -> Response {

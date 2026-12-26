@@ -232,6 +232,19 @@ impl ApiError {
         )
     }
 
+    /// Constructs the answer for a speech request this copy cannot finish before it stops. Its
+    /// lease is released, so the same `Idempotency-Key` works on another copy at once.
+    #[must_use]
+    pub const fn stopping(request_id: RequestId) -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "service_restarting",
+            "Waveform is restarting and could not finish this request. Send it again with the same Idempotency-Key.",
+            request_id,
+        )
+        .with_retry_after(Duration::from_secs(1))
+    }
+
     /// Constructs a readiness response for an unavailable dependency contract.
     #[must_use]
     pub const fn not_ready(request_id: RequestId) -> Self {

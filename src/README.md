@@ -15,6 +15,7 @@ explanations are in the [API guide](../docs/api.md).
 | `endpoints.rs` | The addresses of Waveform, Silicon Accounts and Briefcase |
 | `infrastructure/runtime.rs` | Start-up: settings, database, migrations, wiring, listening, background jobs, shutdown |
 | `api/` | The speech and health routes, size and time limits, error answers |
+| `background.rs`, `shutdown.rs` | Work that outlives its request, and what happens after SIGTERM |
 | `control/` | Everything else: history, preferences, provider keys, Briefcase access, reports, the Accounts webhook |
 | `application/service.rs` | What happens to a speech request, step by step |
 | `domain/` | Checked values and rules, with no network or database |
@@ -35,7 +36,8 @@ A **text-to-speech** request (`POST /api/v1/tts`):
 providers in order until one answers.
 
 In the background it removes expired records and audio, mails bug reports, retires old API versions, and asks Silicon
-Accounts every minute whether a batch of accounts still exists.
+Accounts every minute whether a batch of accounts still exists. Any number of copies can run: each piece of this work is
+taken by one of them, and limits count over all of them ([pods](../deploy/pods/README.md)).
 
 ## Run and test it
 
@@ -74,7 +76,8 @@ Secrets come only from the environment: `WAVEFORM_DATABASE_URL`, `WAVEFORM_APP_S
 
 ## Where data is kept
 
-In PostgreSQL. `migrations/` holds the changes to its tables; they run at start-up and only go forward.
+In PostgreSQL. `migrations/` holds the changes to its tables; `waveform-api migrate` (or a
+start without a command) applies them. They only add, because the version before still runs at that moment.
 
 - Accounts seen, history, preferences and bug reports.
 - Provider keys and Briefcase permissions, encrypted with `WAVEFORM_ENCRYPTION_KEY`.
@@ -89,5 +92,6 @@ History keeps the first line of the text, up to 512 characters. Finished recordi
 - A Carbon can manage the settings and history of its Silicons, but nobody can speak as another account.
 - Changing `WAVEFORM_ENCRYPTION_KEY` makes saved provider keys unreadable. Changing `WAVEFORM_IDEMPOTENCY_DIGEST_KEY` makes
   recent requests look different when they are repeated.
-- `/health/ready` needs the database, FFmpeg and at least one provider for each direction. It never calls a provider.
+- `/healthz` says that the program runs and asks nobody. `/readyz` also needs the database, but not Silicon Accounts or
+  Briefcase. The older `/health/ready` checks FFmpeg and the settings of the providers too. None calls a provider.
 - `link-identities` moved data from before Silicon Accounts, once. It is not part of normal running.

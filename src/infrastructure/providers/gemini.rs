@@ -27,6 +27,11 @@ pub const GEMINI_STT_MODEL: &str = "gemini-3.5-transcribe";
 
 const UPLOAD_URL_HEADER: &str = "x-goog-upload-url";
 const FILE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
+/// Deleting an uploaded file after its request ended: tries, time for each, and the pause between.
+/// Together they fit into the time a stopping copy keeps for such work.
+const CLEANUP_ATTEMPTS: u32 = 3;
+const CLEANUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+const CLEANUP_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Gemini adapter configuration.
 #[derive(Clone, Debug)]
@@ -148,10 +153,9 @@ impl GeminiProvider {
         let _permit = self.stt_runtime.try_acquire()?;
         let deadline = Instant::now() + self.stt_runtime.config.timeout;
         let mut retry_budget = TransientRetryBudget::new();
-        let file = tokio::time::timeout_at(deadline, self.upload_file(request))
+        let (file, cleanup) = tokio::time::timeout_at(deadline, self.upload(request, request_id))
             .await
             .map_err(|_| ProviderError::new(ProviderErrorKind::Timeout))??;
-        let cleanup = GeminiFileCleanup::new(self.clone(), file.name.clone(), request_id);
         let result = match tokio::time::timeout_at(deadline, async {
             let active = self.wait_until_active(file, &mut retry_budget).await?;
             self.transcribe_file(
@@ -171,6 +175,30 @@ impl GeminiProvider {
         };
         cleanup.run_until(deadline).await;
         result
+    }
+
+    /// Uploads the media and ties the file to its deletion. The upload itself runs to its end even
+    /// when the request is dropped meanwhile: only then is the file's name known, and it is deleted.
+    async fn upload(
+        &self,
+        request: &SttProviderRequest,
+        request_id: RequestId,
+    ) -> Result<(GeminiFile, GeminiFileCleanup), ProviderError> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let provider = self.clone();
+        let request = request.clone();
+        crate::background::spawn(async move {
+            let uploaded = provider.upload_file(&request).await.map(|file| {
+                let cleanup =
+                    GeminiFileCleanup::new(provider.clone(), file.name.clone(), request_id);
+                (file, cleanup)
+            });
+            // Nobody waits any more: dropping the answer deletes the file.
+            drop(sender.send(uploaded));
+        });
+        receiver
+            .await
+            .map_err(|_| ProviderError::new(ProviderErrorKind::Unavailable))?
     }
 
     async fn upload_file(&self, request: &SttProviderRequest) -> Result<GeminiFile, ProviderError> {
@@ -355,11 +383,7 @@ impl GeminiFileCleanup {
         }
         match tokio::time::timeout_at(deadline, self.provider.delete_file(&name)).await {
             Ok(Ok(())) => {}
-            Ok(Err(error)) => log_cleanup_failure(self.request_id, Some(error.kind)),
-            Err(_) => {
-                log_cleanup_failure(self.request_id, Some(ProviderErrorKind::Timeout));
-                spawn_cleanup(self.provider.clone(), name, self.request_id);
-            }
+            Ok(Err(_)) | Err(_) => spawn_cleanup(self.provider.clone(), name, self.request_id),
         }
     }
 }
@@ -373,21 +397,33 @@ impl Drop for GeminiFileCleanup {
     }
 }
 
+/// Deletes the file after the request has ended. It is somebody's private audio, so it is tried
+/// again, and a copy of Waveform that stops waits for it.
 fn spawn_cleanup(provider: GeminiProvider, name: String, request_id: RequestId) {
-    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-        runtime.spawn(async move {
-            match tokio::time::timeout(
-                std::time::Duration::from_secs(1),
-                provider.delete_file(&name),
-            )
-            .await
-            {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => log_cleanup_failure(request_id, Some(error.kind)),
-                Err(_) => log_cleanup_failure(request_id, Some(ProviderErrorKind::Timeout)),
+    let started = crate::background::spawn(async move {
+        let mut failure = ProviderErrorKind::Timeout;
+        for attempt in 0..CLEANUP_ATTEMPTS {
+            if attempt > 0 {
+                tokio::time::sleep(CLEANUP_PAUSE).await;
             }
-        });
-    } else {
+            match tokio::time::timeout(CLEANUP_TIMEOUT, provider.delete_file(&name)).await {
+                Ok(Ok(())) => return,
+                Ok(Err(error)) => failure = error.kind,
+                Err(_) => failure = ProviderErrorKind::Timeout,
+            }
+            // The provider answered for good: asking again changes nothing.
+            if matches!(
+                failure,
+                ProviderErrorKind::Rejected
+                    | ProviderErrorKind::Configuration
+                    | ProviderErrorKind::InvalidResponse
+            ) {
+                break;
+            }
+        }
+        log_cleanup_failure(request_id, Some(failure));
+    });
+    if !started {
         log_cleanup_failure(request_id, Some(ProviderErrorKind::Unavailable));
     }
 }
