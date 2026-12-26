@@ -64,3 +64,6 @@ jobs:
           docker image ls waveform-pods
       - name: Two copies, then every API call
         run: bash deploy/pods/two-copies.sh waveform-pods
+      - name: Measure one copy
+        if: ${{ !cancelled() }}
+        run: bash deploy/pods/measure.sh waveform-pods

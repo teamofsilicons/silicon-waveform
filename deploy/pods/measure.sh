@@ -29,13 +29,16 @@ echo "Highest memory so far: $(mb "$(cgroup memory.peak)")"
 
 docker run --rm --entrypoint /usr/bin/ffmpeg "$image" -loglevel error -f lavfi -i sine=220 -t 1600 -b:a 128k -f mp3 pipe:1 \
   | docker exec -i $n-services sh -c 'cat > /certs/large.mp3'
-for many in 1 8 20; do
-  copy 1 --memory 3g --memory-swap 3g "${paid[@]}"; ready
-  measure transcribe $many
-  echo "  highest memory with $many large recordings at once: $(mb "$(cgroup memory.peak)")"
-done
-for many in 1 8; do
-  copy 1 --memory 3g --memory-swap 3g "${paid[@]}"; ready
-  measure speak $many
-  echo "  highest memory with $many long speeches at once: $(mb "$(cgroup memory.peak)")"
-done
+free=(-e WAVEFORM_MAX_LOADED_MEDIA_BYTES=1099511627776 -e WAVEFORM_AUDIO_MAX_PROCESSES=1024)
+much() { # WHAT HOW_MANY [SETTING...]: the highest memory of a fresh copy, FFmpeg included
+  local what=$1 many=$2; shift 2
+  copy 1 --memory 6g --memory-swap 6g "${paid[@]}" "$@"; ready
+  measure "$what" "$many"
+  echo "  highest memory: $(mb "$(cgroup memory.peak)")"
+}
+echo "Without a limit for recordings and FFmpeg"
+for many in 1 8 20; do much transcribe $many "${free[@]}"; done
+much speak 8 "${free[@]}"
+echo "With the limits"
+for many in 1 8 20; do much transcribe $many; done
+for many in 1 8 16; do much speak $many; done
