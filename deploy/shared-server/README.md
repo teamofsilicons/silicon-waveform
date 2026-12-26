@@ -7,7 +7,6 @@ products; only Waveform's part is here. Changing these files changes nothing on 
 | File here | Where it lives on the server | What it does |
 | --- | --- | --- |
 | `Caddyfile` | One block inside `/etc/caddy/Caddyfile` | Sends the backend address to the API |
-| `photo-links.sql` | Nowhere: run once, see below | Moves saved profile photo links to their new address |
 | `waveform-accounts.service` | `/etc/systemd/system/waveform-accounts.service` | Starts, restarts and limits the API |
 | `waveform-accounts.service.d/90-shared-host.conf` | `/etc/systemd/system/waveform-accounts.service.d/90-shared-host.conf` | Adds the network rule below to the API |
 
@@ -28,9 +27,7 @@ products; only Waveform's part is here. Changing these files changes nothing on 
    `WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN`. The service no longer reads them, and its defaults are the right addresses.
 3. At Silicon Accounts, Waveform's webhook moves to `https://backend.waveform.teamofsilicons.com/webhooks/accounts` before
    the `api.` address stops answering: it tells Waveform who signed out or was deleted. Its secret stays.
-4. Run [`photo-links.sql`](photo-links.sql) once on Waveform's database. It changes the saved links of uploaded profile
-   photos to their new address.
-5. When `waveform.teamofsilicons.com` points at Vercel, its Caddy block and `waveform-web.service` are no longer needed.
+4. When `waveform.teamofsilicons.com` points at Vercel, its Caddy block and `waveform-web.service` are no longer needed.
    Keep `/var/lib/waveform-browser-sessions` until people have signed in on the new site.
 
 ## Program and limits
