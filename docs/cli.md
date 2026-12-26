@@ -212,9 +212,9 @@ errors are `error:` and `hint:` lines on stderr. Exit codes: `0` success, `1` fa
 
 ## Configuration
 
-Version 0.7.1 and earlier use `https://api.waveform.teamofsilicons.com` (`--url`, `WAVEFORM_URL`) and
-`https://accounts.teamofsilicons.com` (`--accounts-url`, `ACCOUNTS_URL`). The addresses and names here belong to version
-0.8.0.
+Version 0.7.1 and earlier stopped working on 26 December 2026: they call `https://api.waveform.teamofsilicons.com`
+(`--url`, `WAVEFORM_URL`), which is gone, and Silicon Accounts at its old address. Update to 0.8.0; the addresses and names
+here belong to it.
 
 | Setting | Default | Change |
 | --- | --- | --- |

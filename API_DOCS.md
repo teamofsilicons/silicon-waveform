@@ -11,7 +11,8 @@ machine-readable contract is [`openapi.yaml`](./openapi.yaml); the shorter usage
 https://backend.waveform.teamofsilicons.com/api/v1
 ```
 
-Version 0.7.1 and earlier use `https://api.waveform.teamofsilicons.com/api/v1`; the address here belongs to version 0.8.0.
+Until 26 December 2026 the address was `https://api.waveform.teamofsilicons.com/api/v1`, which is gone. Version 0.7.1 and
+earlier of the command line and the Rust client still call it, so update them to 0.8.0.
 
 Waveform provides a provider-independent interface for text-to-speech and speech-to-text. TTS uses the selected
 provider with automatic fallback off by default; STT keeps automatic fallback. Callers receive normalized response
