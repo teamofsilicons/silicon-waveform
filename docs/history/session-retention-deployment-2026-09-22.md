@@ -45,7 +45,7 @@ The previous release is retained. The database backup is
 
 Frontend SSM `7597e464-ece5-490a-a9e3-50efb27dc120` succeeded using the dedicated
 native-host frontend installer. Its image is
-`234951665042.dkr.ecr.us-east-1.amazonaws.com/silicon-waveform-production@sha256:9ed21c3d4e8e75038fc091963d0545f936884679bdf873a260a04de6cc6d94bf`.
+`<account>.dkr.ecr.us-east-1.amazonaws.com/silicon-waveform-production@sha256:9ed21c3d4e8e75038fc091963d0545f936884679bdf873a260a04de6cc6d94bf`.
 The exported image archive hash is
 `014cb775ef3e11d085094f012ffbbc960e62340e93e00a50a09e436806260d23`.
 Its architecture and embedded source revision were verified before ECR upload.

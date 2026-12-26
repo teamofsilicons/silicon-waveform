@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Generate checked-in test speech once; runtime test requests never call providers.
 
-Uses GEMINI_API_KEY (and DEEPGRAM_API_KEY with --verify), or reads the existing
-Waveform AWS secret into memory with --aws-secret. Never logs credentials.
+Uses GEMINI_API_KEY (and DEEPGRAM_API_KEY with --verify). Never logs credentials.
 """
 import argparse
 import base64
@@ -35,20 +34,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--voice', action='append', help='Profile slug; repeat or use all. Defaults to kore.')
     parser.add_argument('--output', type=Path, default=ROOT/'src/infrastructure/test-audio')
-    parser.add_argument('--aws-secret', action='store_true', help='Read keys using deploy/aws/deployment.json')
     parser.add_argument('--verify', action='store_true', help='Transcribe generated audio with Deepgram for content QA')
     args = parser.parse_args()
     keys = dict(os.environ)
-    if args.aws_secret:
-        deployment = json.loads((ROOT/'deploy/aws/deployment.json').read_text())
-        secret = json.loads(subprocess.check_output([
-            'aws', '--profile', deployment['Profile'], '--region', deployment['Region'],
-            'secretsmanager', 'get-secret-value', '--secret-id', deployment['SecretArn'],
-            '--query', 'SecretString', '--output', 'text',
-        ], text=True))
-        keys['GEMINI_API_KEY'] = secret['WAVEFORM_GEMINI_API_KEY']
-        if args.verify:
-            keys['DEEPGRAM_API_KEY'] = secret['WAVEFORM_DEEPGRAM_API_KEY']
     if not keys.get('GEMINI_API_KEY') or (args.verify and not keys.get('DEEPGRAM_API_KEY')):
         parser.error('Required provider credentials are absent')
     source = (ROOT/'src/infrastructure/testing.rs').read_text()
