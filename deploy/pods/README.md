@@ -1,10 +1,10 @@
 # The Waveform backend in pods
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 ## What this is
 
-A pod is one running copy of the backend in its own small box. Kubernetes starts more copies when there is much to do and stops them again, so no copy keeps anything for itself. Nothing here is live yet: Waveform still runs on [one server](../README.md).
+A pod is one running copy of the backend in its own small box. Kubernetes starts more copies when there is much to do and stops them again, so no copy keeps anything for itself. Waveform has run this way since 26 December 2026, on AWS in Mumbai ([how a change gets there](../README.md)).
 
 | File | What it is |
 | --- | --- |
@@ -26,7 +26,7 @@ The program has two commands:
 - **`migrate`** updates the database and ends. It runs once before an update and needs only `WAVEFORM_DATABASE_URL`. The version before it is still working at that moment, so a release only adds tables and columns.
 - **`serve`** answers requests on port 8080 with plain HTTP. HTTPS ends in front of the pod. It refuses to start when `migrate` has not run.
 
-Without a command it does both, as today's single server does.
+Without a command it does both, as the single server before did.
 
 **Everything shared is in Postgres:** history, settings, keys, audio that Briefcase could not take, answers to repeated requests, sign-outs, bug reports, and the limits. A copy remembers only what it can ask again: accounts it saw in the last minutes, Silicon Accounts' keys, and which tokens it just checked.
 
@@ -72,6 +72,6 @@ All are in [.env.example](../../.env.example), and [configuration](../../docs/co
 
 ## Things that surprise people
 
-- **Every copy needs the same `WAVEFORM_ENCRYPTION_KEY` and `WAVEFORM_IDEMPOTENCY_DIGEST_KEY`,** and they must be today's. With another encryption key all saved provider keys are lost.
+- **Every copy needs the same `WAVEFORM_ENCRYPTION_KEY` and `WAVEFORM_IDEMPOTENCY_DIGEST_KEY`,** and they must never change. With another encryption key all saved provider keys are lost.
 - `serve` and `migrate` also work when the database is already newer than the program. During an update both versions run side by side, and going back to the older one stays possible. The versions up to 0.7.1 cannot do that: they refuse to start on a newer database.
 - FFmpeg works through pipes. Audio never touches the disk, not even `/tmp`.
