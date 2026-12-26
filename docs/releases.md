@@ -95,6 +95,9 @@ Breaking for every consumer: old addresses and setting names are gone, so client
   Silicon Accounts of your own, its backend is enough. Repeating a request answers with today's address of held audio.
 - **Website.** It runs on Vercel and takes the same names. A recording saved in Briefcase is opened there; the page
   itself plays the recordings Waveform holds.
+- **Signing out.** A sign-in that ends (`waveform logout`, the website's sign-out) is refused within 30 seconds. Until
+  0.7.1 its access token went on working until it expired, up to half an hour. A token that has ended gets
+  `401 token_inactive`.
 - **Several copies.** `waveform-api migrate` updates the database, and `waveform-api serve` runs one of any number of
   copies beside it ([pods](../deploy/pods/README.md)). Without a command the program does both, as before.
 - **Going back.** Migration 0021 adds a table. Versions up to 0.7.1 that already run go on working after it, but they
