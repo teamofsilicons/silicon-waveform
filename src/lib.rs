@@ -13,6 +13,7 @@
 
 pub mod api;
 pub mod application;
+pub mod background;
 pub mod config;
 pub mod control;
 pub mod domain;
