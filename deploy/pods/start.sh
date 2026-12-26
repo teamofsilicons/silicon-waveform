@@ -7,13 +7,13 @@ clean() {
   docker network rm $n > /dev/null 2>&1 || true
   docker volume rm $n-certs > /dev/null 2>&1 || true
 }
-failed() {
-  trap - ERR
+logs() { # what the copies wrote, without the many lines about normal work
   for c in 1 2 services step; do
-    echo "--- the last lines of $n-$c:"
-    docker logs --tail 40 $n-$c 2>&1 | cut -c1-500 || true
+    echo "--- $n-$c:"
+    docker logs $n-$c 2>&1 | grep -v '"level":"INFO"' | tail -20 | cut -c1-600 || true
   done
 }
+failed() { trap - ERR; logs; }
 trap clean EXIT
 trap failed ERR
 clean

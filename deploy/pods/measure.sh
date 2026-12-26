@@ -42,3 +42,4 @@ much speak 8 "${free[@]}"
 echo "With the limits"
 for many in 1 8 20; do much transcribe $many; done
 for many in 1 8 16; do much speak $many; done
+much mixed 16

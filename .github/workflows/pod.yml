@@ -9,10 +9,10 @@ concurrency:
   group: pod-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  pod:
-    name: Copies
+  rust:
+    name: Rust
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 75
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:18-alpine
@@ -58,12 +58,38 @@ jobs:
             cargo clippy --locked --manifest-path $one/Cargo.toml --all-targets -- -D warnings
             cargo test --locked --manifest-path $one/Cargo.toml --no-fail-fast
           done
+  image:
+    name: Image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
       - name: Build the image
         run: |
           docker build -f deploy/pods/Dockerfile -t waveform-pods .
-          docker image ls waveform-pods
-      - name: Two copies, then every API call
-        run: bash deploy/pods/two-copies.sh waveform-pods
-      - name: Measure one copy
-        if: ${{ !cancelled() }}
-        run: bash deploy/pods/measure.sh waveform-pods
+          docker save waveform-pods | zstd -T0 -3 -o image.tar.zst
+          ls -lh image.tar.zst
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: image.tar.zst
+          compression-level: 0
+          retention-days: 1
+  copies:
+    name: ${{ matrix.name }}
+    needs: image
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Backend tests against the image, script: test.sh }
+          - { name: Measure one copy, script: measure.sh }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - run: zstd -dc image.tar.zst | docker load
+      - run: bash deploy/pods/${{ matrix.script }} waveform-pods

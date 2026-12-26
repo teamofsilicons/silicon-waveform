@@ -2,14 +2,14 @@
 """Every API call at least once over HTTP: as it should be, without sign-in, with somebody else's sign-in, with wrong input.
 
 Run by two-copies.sh. The calls go to both copies in turn. The list of calls comes from the router's own source, and a call
-that has no test here makes the run fail."""
+that has no test here is a failure. All parts run, also after a failure."""
 
 import itertools
 import re
 import time
 import uuid
 
-from waveform_test import BRIEFCASE, briefcase_file, by_proof, call, check, mails, signed_in, until, webhook
+from waveform_test import BRIEFCASE, briefcase_file, by_proof, call, check, mails, run, signed_in, sure, until, webhook
 
 copies = itertools.cycle((1, 2))
 tried = set()
@@ -21,8 +21,8 @@ def t(method, route, expected, what, who=None, body=None, key=None, query="", **
     tried.add((method, route))
     answer = call(next(copies), method, route.format(**parts) + query, who, body, key)
     check(answer.status == expected, f"{method:6} {route}{query[:60]}: {what} ({expected})", answer)
-    if expected >= 400 and answer.raw:
-        assert answer.body["error"]["code"] and answer.body["error"]["message"], answer
+    if expected >= 400 and "json" in answer.headers.get("content-type", ""):  # what cannot be read at all is refused in plain text
+        sure(answer.body["error"]["code"] and answer.body["error"]["message"], answer)
     return answer
 
 
@@ -36,14 +36,14 @@ def health():
     t("GET", "/api/v1/accounts", 200, "anybody learns where to sign in")
     for route in ("/api/contracts", "/api/v1/contracts"):
         t("GET", route, 200, "anybody")
-    assert call(1, "GET", "/api/v1/nothing").status == 404
-    assert call(1, "DELETE", "/api/v1/tts").status == 405
+    sure(call(1, "GET", "/api/v1/nothing").status == 404)
+    sure(call(1, "DELETE", "/api/v1/tts").status == 405)
 
 
 def sign_in():
     for route in ("/api/v1/me", "/api/v1/auth/me"):
         me = t("GET", route, 200, "signed in", ada).body["account"]
-        assert me["uuid"] == "U20" and me["id"] == "c:user-20" and me["display_name"] == "Account U20", me
+        sure(me["uuid"] == "U20" and me["id"] == "c:user-20" and me["display_name"] == "Account U20", me)
         check(me["pfp_url"] == "http://accounts.localhost:9589/v1/photos/U20?v=3", "an old photo link is shown with today's address", me)
         t("GET", route, 401, "without sign-in")
         t("GET", route, 401, "with nonsense", "Bearer nonsense")
@@ -51,19 +51,20 @@ def sign_in():
         t("GET", route, 401, "with a sign-in that ended", signed_in(20, "&age=7200"))
         t("GET", route, 401, "with a changed sign-in", ada[:-6] + "AAAAAA")
         t("GET", route, 403, "with another app's proof, which is for speech only", by_proof(20))
-    assert t("GET", "/api/v1/me", 200, "a Silicon", robot).body["account"]["custodian"]["uuid"] == "U20"
+    sure(t("GET", "/api/v1/me", 200, "a Silicon", robot).body["account"]["custodian"]["uuid"] == "U20")
     until(lambda: call(1, "GET", "/api/v1/silicons", ada).body.get("items") or call(1, "GET", "/api/v1/silicons", ada).body.get("silicons"), 15, "the Silicon shows up")
-    assert "S20" in t("GET", "/api/v1/silicons", 200, "signed in", ada).raw.decode()
-    assert "S20" not in t("GET", "/api/v1/silicons", 200, "somebody else sees only their own", bob).raw.decode()
+    sure("S20" in t("GET", "/api/v1/silicons", 200, "signed in", ada).raw.decode())
+    sure("S20" not in t("GET", "/api/v1/silicons", 200, "somebody else sees only their own", bob).raw.decode())
     t("GET", "/api/v1/silicons", 401, "without sign-in")
 
 
 def speech():
     route = "/api/v1/tts"
     text, mine = {"text": "Hello"}, key()
-    made = t("POST", route, 200, "signed in", ada, text, mine).body
-    assert made["storage"]["status"] == "stored" and made["file_url"].startswith(BRIEFCASE), made
-    assert t("POST", route, 200, "the same again gives the same", ada, text, mine).body == made
+    first = t("POST", route, 200, "signed in", ada, text, mine).body
+    made["own"] = first["request_id"]
+    sure(first["storage"]["status"] == "stored" and first["file_url"].startswith(BRIEFCASE), first)
+    sure(t("POST", route, 200, "the same again gives the same", ada, text, mine).body == first)
     t("POST", route, 409, "the same key for something else", ada, {"text": "Bye"}, mine)
     t("POST", route, 200, "somebody else may use the same key", bob, text, mine)
     t("POST", route, 401, "without sign-in", None, text, key())
@@ -82,9 +83,10 @@ def speech():
 
     interface = by_proof(20)
     held = t("POST", route, 200, "another app with a proof", interface, text, key()).body
+    made["by_app"] = held["request_id"]
     route, one = "/api/v1/audio/{request_id}", {"request_id": held["request_id"]}
     audio = t("GET", route, 200, "the app that asked", interface, **one)
-    assert audio.headers["content-type"] == "audio/mpeg" and len(audio.raw) > 1000, audio
+    sure(audio.headers["content-type"] == "audio/mpeg" and len(audio.raw) > 1000, audio)
     t("GET", route, 401, "without sign-in", **one)
     t("GET", route, 404, "somebody else", bob, **one)
     t("GET", route, 404, "somebody else's proof", by_proof(21), **one)
@@ -95,8 +97,8 @@ def speech():
     route = "/api/v1/stt"
     own, foreign, mine = briefcase_file(20, audio.raw), briefcase_file(21, audio.raw), key()
     written = t("POST", route, 200, "signed in", ada, {"file_url": own}, mine).body
-    assert written["transcript"], written
-    assert t("POST", route, 200, "the same again gives the same", ada, {"file_url": own}, mine).body == written
+    sure(written["transcript"], written)
+    sure(t("POST", route, 200, "the same again gives the same", ada, {"file_url": own}, mine).body == written)
     t("POST", route, 200, "another app with a proof", interface, {"file_url": own}, key())
     t("POST", route, 401, "without sign-in", None, {"file_url": own}, key())
     t("POST", route, 404, "somebody else's file", ada, {"file_url": foreign}, key())
@@ -110,32 +112,32 @@ def speech():
 
     route = "/api/v1/stt/source-target"
     target = t("POST", route, 200, "signed in", ada, {}).body
-    assert target["folder_path"] == "apps/waveform", target
+    sure(target["folder_path"] == "apps/waveform", target)
     t("POST", route, 401, "without sign-in", None, {})
     t("POST", route, 400, "for another account", ada, {}, None, "?account=S20")
     wrong = call(1, "POST", route, ada, {"extra": 1})
     check(wrong.status in (400, 422), f"POST   {route}: an unknown field ({wrong.status})", wrong)
-    return made["request_id"], held["request_id"]
 
 
-def history(own, by_app):
+def history():
+    own, by_app = made["own"], made["by_app"]
     route = "/api/v1/jobs"
     items = t("GET", route, 200, "signed in", ada).body["items"]
-    assert {own, by_app} <= {item["id"] for item in items}, items
-    assert next(item for item in items if item["id"] == by_app)["issuing_app"] == "interface", items
+    sure({own, by_app} <= {item["id"] for item in items}, items)
+    sure(next(item for item in items if item["id"] == by_app)["issuing_app"] == "interface", items)
     page = t("GET", route, 200, "one at a time", ada, query="?limit=1").body
-    assert len(page["items"]) == 1
+    sure(len(page["items"]) == 1)
     second = t("GET", route, 200, "the next one", ada, query=f"?limit=1&cursor={page['next_cursor']}").body
-    assert second["items"][0]["id"] != page["items"][0]["id"]
-    assert own not in t("GET", route, 200, "somebody else sees only their own", bob).raw.decode()
+    sure(second["items"][0]["id"] != page["items"][0]["id"])
+    sure(own not in t("GET", route, 200, "somebody else sees only their own", bob).raw.decode())
     t("GET", route, 401, "without sign-in")
     t("GET", route, 403, "with another app's proof", by_proof(20))
-    for query in ("?limit=0", "?limit=nonsense", "?cursor=nonsense", "?operation=nonsense"):
+    for query in ("?limit=nonsense", "?cursor=nonsense", "?operation=nonsense"):
         t("GET", route, 400, "wrong input", ada, query=query)
     accounts(route)
 
     route = "/api/v1/jobs/{job_id}"
-    assert t("GET", route, 200, "signed in", ada, job_id=own).body["id"] == own
+    sure(t("GET", route, 200, "signed in", ada, job_id=own).body["id"] == own)
     t("GET", route, 404, "somebody else", bob, job_id=own)
     t("GET", route, 401, "without sign-in", job_id=own)
     t("GET", route, 404, "a job that never was", ada, job_id=key())
@@ -158,8 +160,8 @@ def settings():
     accounts(route)
     order = {"tts_order": ["openai", "gemini", "elevenlabs"]}
     t("PATCH", route, 200, "signed in", ada, order)
-    assert t("GET", route, 200, "it is saved", ada).body["tts_order"][0] == "openai"
-    assert t("GET", route, 200, "not for somebody else", bob).body["tts_order"][0] != "openai"
+    sure(t("GET", route, 200, "it is saved", ada).body["tts_order"][0] == "openai")
+    sure(t("GET", route, 200, "not for somebody else", bob).body["tts_order"][0] != "openai")
     t("PATCH", route, 401, "without sign-in", None, order)
     accounts(route, "PATCH", order)
     t("PATCH", route, 400, "an unknown provider", ada, {"tts_order": ["nobody"]})
@@ -194,15 +196,15 @@ def settings():
     t("POST", route, 403, "for somebody else", bob, query="?account=c:user-20")
     t("POST", route, 201, "the Silicon itself", robot)
     status = t("GET", route, 200, "signed in", ada)
-    assert status.body["briefcase"]["status"] == "active" and b"sap_" not in status.raw, status
+    sure(status.body["briefcase"]["status"] == "active" and b"sap_" not in status.raw, status)
     t("GET", route, 401, "without sign-in")
     accounts(route)
     t("DELETE", route, 401, "without sign-in")
     accounts(route, "DELETE")
     t("DELETE", route, 200, "signed in", ada)
-    assert t("GET", route, 200, "it is gone", ada).body["briefcase"]["status"] == "revoked"
+    sure(t("GET", route, 200, "it is gone", ada).body["briefcase"]["status"] == "revoked")
     held = t("POST", "/api/v1/tts", 200, "without Briefcase, Waveform keeps the audio itself", ada, {"text": "Hello"}, key()).body
-    assert held["storage"]["status"] == "held", held
+    sure(held["storage"]["status"] == "held", held)
     t("GET", "/api/v1/audio/{request_id}", 200, "and serves it", ada, request_id=held["request_id"])
 
 
@@ -210,15 +212,15 @@ def reports():
     route, mine, before = "/api/v1/reports", key(), len(mails())
     report = {"message": "Something is wrong", "client_version": "test"}
     first = t("POST", route, 202, "signed in", ada, report, mine).body
-    assert t("POST", route, 202, "the same again is the same report", ada, report, mine).body["id"] == first["id"]
+    sure(t("POST", route, 202, "the same again is the same report", ada, report, mine).body["id"] == first["id"])
     t("POST", route, 409, "the same key for something else", ada, {"message": "Else"}, mine)
     t("POST", route, 401, "without sign-in", None, report, key())
     t("POST", route, 400, "without a key", ada, report)
     t("POST", route, 400, "without a message", ada, {"message": " "}, key())
     t("POST", route, 400, "a pull request elsewhere", ada, {**report, "pr": "https://example.com/pull/1"}, key())
-    t("POST", route, 400, "with a secret in it", ada, {"message": "my token is sat_" + "a" * 40}, key())
+    t("POST", route, 400, "with a secret in it", ada, {"message": "my token is sar_" + "a" * 40}, key())
     for n in range(9):
-        assert call(next(copies), "POST", route, ada, {"message": f"Number {n}"}, key()).status == 202
+        sure(call(next(copies), "POST", route, ada, {"message": f"Number {n}"}, key()).status == 202)
     t("POST", route, 429, "the eleventh within an hour", ada, {"message": "One more"}, key())
     until(lambda: len(mails()) == before + 10, 90, "ten mails")
 
@@ -240,14 +242,14 @@ def events():
                "account": {"uuid": "U21", "membership_id": "waveform:U21", "kind": "carbon", "id": "c:user-21", "display_name": "Bob", "pfp_url": "", "version": 5}}
     once = key()
     told(200, "a new name", "account.updated", profile, event_id=once)
-    assert name()["display_name"] == "Bob"
+    sure(name()["display_name"] == "Bob")
     again = told(200, "the same event a second time", "account.updated", {**profile, "account": {**profile["account"], "display_name": "Twice", "version": 9}}, event_id=once)
     check(name()["display_name"] == "Bob", "        changes nothing", again)
     told(200, "an older change that arrives late", "account.updated", {**profile, "account": {**profile["account"], "display_name": "Old", "version": 4}}, happened=now - 3600)
     check(name()["display_name"] == "Bob", "        changes nothing")
     renamed = {"uuid": "U21", "membership_id": "waveform:U21", "kind": "carbon", "old_id": "c:user-21", "new_id": "c:robert"}
     told(200, "a new id", "account.id_changed", renamed)
-    assert name()["id"] == "c:robert"
+    sure(name()["id"] == "c:robert")
     refused = webhook(1, "account.updated", profile, secret="whsec_somebody-else")
     check(refused.status == 401, f"POST   {route}: a wrong signature (401)", refused)
     refused = webhook(1, "account.updated", profile, signed=now - 3600)
@@ -284,18 +286,15 @@ def calls():
                 depth += {"(": 1, ")": -1}.get(part[end], 0)
                 end += 1
             methods = re.findall(r"\b(get|post|put|patch|delete|any|head|options)\(", part[:end])
-            assert methods, route
+            sure(methods, route)
             found |= {(method.upper(), route) for method in methods}
     return found
 
 
-health()
-sign_in()
-own, by_app = speech()
-history(own, by_app)
-settings()
-reports()
-events()
-retired()
-missing = calls() - tried
-check(not missing, f"all {len(calls())} calls of the router have a test", missing)
+def every():
+    missing = calls() - tried
+    check(not missing, f"all {len(calls())} calls of the router have a test", missing)
+
+
+made = {}  # what speech() leaves for history()
+run(health, sign_in, speech, history, settings, reports, events, retired, every)

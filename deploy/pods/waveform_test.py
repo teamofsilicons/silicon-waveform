@@ -5,7 +5,9 @@ import concurrent.futures
 import hashlib
 import hmac
 import json
+import sys
 import time
+import traceback
 import urllib.error
 import urllib.request
 import uuid
@@ -92,10 +94,32 @@ def briefcase_file(number, audio):
     return request(f"{BRIEFCASE}/_stub/files", "POST", file).body["permanent_url"]
 
 
+failures = []
+
+
 def check(right, what, got=""):
-    print(f"  {'ok  ' if right else 'FAIL'}  {what}", flush=True)
+    """Says whether something is as it should be. After a failure the checks go on, and run() ends with an error."""
+    print(f"  {'ok  ' if right else 'FAIL'}  {what}{'' if right else f': {str(got)[:1500]}'}", flush=True)
     if not right:
-        raise SystemExit(f"FAILED: {what}: {got}")
+        failures.append(what)
+
+
+def sure(right, got=""):
+    """Like check(), but says nothing when all is well."""
+    if not right:
+        line = traceback.extract_stack()[-2]
+        check(False, f"line {line.lineno}: {line.line}", got)
+
+
+def run(*parts):
+    """Runs all parts, also after one that broke off, and ends the program with an error if anything failed."""
+    for part in parts:
+        try:
+            part()
+        except Exception:  # pylint: disable=broad-except
+            check(False, f"{part.__name__} broke off", traceback.format_exc())
+    if failures:
+        sys.exit(f"{len(failures)} failed")
 
 
 def until(done, seconds, what):
@@ -108,7 +132,7 @@ def until(done, seconds, what):
         except OSError:
             pass
         if time.monotonic() > end:
-            raise SystemExit(f"FAILED: {what}: not within {seconds} seconds")
+            raise TimeoutError(f"{what}: not within {seconds} seconds")
         time.sleep(0.2)
 
 

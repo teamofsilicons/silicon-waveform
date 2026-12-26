@@ -10,6 +10,7 @@ A pod is one running copy of the backend in its own small box. Kubernetes starts
 | --- | --- |
 | [Dockerfile](Dockerfile) | Builds the image: the program, FFmpeg, and a small Debian |
 | [pod.yaml](../pod.yaml) | What the program needs, for the infrastructure project |
+| [test.sh](test.sh) | The one command for all tests against a finished image |
 | [two-copies.sh](two-copies.sh) | Starts everything and runs all checks below |
 | [two_copies.py](two_copies.py) | The checks that several copies work as one |
 | [every_call.py](every_call.py) | Tries every API call, right and wrong. A call without a check here is a failure |
@@ -31,7 +32,7 @@ Without a command it does both, as today's single server does.
 
 **A limit** (such as 30 account lookups a minute) counts over all copies, in the table `waveform_shared_limits`.
 
-**Timed work** runs inside every copy, and each piece is taken by one of them. A bug report is claimed for two minutes before it is mailed. The check for deleted accounts belongs to the copy that comes first in a minute.
+**Timed work** runs inside every copy, and each piece is taken by one of them. A bug report is claimed for two minutes before it is mailed. The check for deleted accounts belongs to the copy that comes first in a minute. `WAVEFORM_TIMED_WORK=false` switches all of it off, for a practice copy of the live data.
 
 **Database connections:** 5 per copy. No request holds one while it waits for a second one. Only renewing an account's access to Briefcase holds one while Silicon Accounts answers, for at most two requests per copy at once.
 
@@ -50,16 +51,18 @@ Without a command it does both, as today's single server does.
 ## How to run and test it
 
 ```sh
-bash deploy/pods/two-copies.sh
+bash deploy/pods/two-copies.sh   # builds the image itself
+bash deploy/pods/test.sh IMAGE   # against a finished image
 ```
 
-It needs Docker, builds the image, and starts Postgres, the stand-ins, and two copies with a read-only disk and without administrator rights. No real provider is asked, so nothing is paid. It opens no port and removes everything it started. It checks:
+It needs only Docker. It starts Postgres, the stand-ins, and two copies with a read-only disk and without administrator rights. No real provider is asked, so nothing is paid. It opens no port and removes everything it started. All parts run, also after a failure, and it ends with an error if anything failed. It checks:
 
-1. What one copy saves, the other has at once: history, kept audio, answers, sign-outs, limits.
-2. Timed work happens once: mails and account checks.
-3. A copy is told to stop in the middle of long requests, and none of them fails. When they take too long for it, they say so, and recordings at the provider are deleted.
-4. Both copies start again with nothing kept, and everything is still there.
-5. A copy starts and is ready while Silicon Accounts does not answer.
+1. Every API call, right and wrong.
+2. What one copy saves, the other has at once: history, kept audio, answers, sign-outs, limits.
+3. Timed work happens once: mails and account checks.
+4. A copy is told to stop in the middle of long requests, and none of them fails. When they take too long for it, they say so, and recordings at the provider are deleted. A copy that is killed loses nothing that was saved.
+5. Both copies start again with nothing kept, and everything is still there. They also start while Silicon Accounts does not answer.
+6. A practice copy (`WAVEFORM_TIMED_WORK=false`) mails, checks and deletes nothing.
 
 Left out, because Waveform has none: live connections, and files outside the database.
 

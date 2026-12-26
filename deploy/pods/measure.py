@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The requests of measure.sh: python measure.py load METHOD PATH, transcribe N, or speak N"""
+"""The requests of measure.sh: python measure.py load METHOD PATH, transcribe N, speak N, or mixed N"""
 
 import http.client
 import json
@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 
-from waveform_test import at_once, briefcase_file, call, signed_in, slow, until
+from waveform_test import at_once, briefcase_file, call, provider, signed_in, slow, until
 
 SECONDS, CLIENTS = 15, 8
 
@@ -61,13 +61,42 @@ def large(many, one):
             print(f"  {answer}", flush=True)
 
 
-def transcribe(many):
+def recordings():
+    """What transcribes the large recording for request number n. Five accounts take turns."""
     with open("/certs/large.mp3", "rb") as file:
         audio = file.read()
     print(f"Recordings of {len(audio) / 1048576:.1f} MB", flush=True)
-    who = signed_in(1)
-    link = briefcase_file(1, audio)
-    large(int(many), lambda n: call(1, "POST", "/api/v1/stt", who, {"file_url": link}, str(uuid.uuid4()), 600))
+    accounts = [(signed_in(number), briefcase_file(number, audio)) for number in range(1, 6)]
+
+    def one(n):
+        who, link = accounts[n % 5]
+        return call(1, "POST", "/api/v1/stt", who, {"file_url": link}, str(uuid.uuid4()), 600)
+    return one
+
+
+def transcribe(many):
+    large(int(many), recordings())
+
+
+def mixed(many):
+    """Eight large recordings are held until the provider answers. Meanwhile `many` clients make speech of a minute."""
+    one, who, before = recordings(), signed_in(6), provider()["written"]
+    until(lambda: call(1, "GET", "/api/v1/me", who).status == 200, 30, "the copy answers")
+    slow(40, "provider")
+    answers = []
+    held = threading.Thread(target=lambda: answers.extend(at_once([lambda n=n: one(n).status for n in range(8)])))
+    held.start()
+    until(lambda: provider()["written"] == before + 8, 60, "all eight recordings are at the provider")
+    slow(0, "provider")
+    end, spoken = time.monotonic() + 20, []
+
+    def client():
+        while time.monotonic() < end:
+            spoken.append(call(1, "POST", "/api/v1/tts", who, {"text": "Hum for 60 seconds"}, str(uuid.uuid4())).status)
+
+    at_once([client] * int(many))
+    held.join()
+    print(f"8 recordings held, {many} speaking: {len(spoken)} speeches {sorted(set(spoken))}, recordings {sorted(set(answers))}", flush=True)
 
 
 def speak(many):
