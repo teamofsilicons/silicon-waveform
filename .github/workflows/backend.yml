@@ -5,6 +5,7 @@ name: Backend
 # The shared deploy workflow builds and tests first, then deploys only when SILICON_DEPLOYS is on.
 on:
   pull_request:
+    branches: [staging]
   push:
     branches: [main, staging]
 permissions:
