@@ -84,7 +84,7 @@ async fn generated_audio_is_reserved_transferred_and_committed_with_a_proof() ->
     let mut reservation = status("reserved");
     reservation["capability"] = json!("upload_capability");
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/uploads/reserve"))
+        .and(path("/api/obo/uploads/reserve"))
         .and(header("authorization", "Proof sap_briefcase-proof"))
         .and(body_partial_json(json!({"operation_id":operation_id,"parent_path":"","name":filename.as_str(),"content_type":"audio/mpeg","size":audio.bytes().len(),"sha256":format!("{:x}", sha2::Sha256::digest(audio.bytes()))})))
         .respond_with(ResponseTemplate::new(200).set_body_json(reservation))
@@ -92,7 +92,7 @@ async fn generated_audio_is_reserved_transferred_and_committed_with_a_proof() ->
         .mount(&storage)
         .await;
     Mock::given(method("PUT"))
-        .and(path(format!("/api/v1/obo/uploads/{upload_id}/content")))
+        .and(path(format!("/api/obo/uploads/{upload_id}/content")))
         .and(header("x-briefcase-upload-capability", "upload_capability"))
         .and(body_bytes(audio.bytes().to_vec()))
         .respond_with(ResponseTemplate::new(200).set_body_json(status("staged")))
@@ -100,7 +100,7 @@ async fn generated_audio_is_reserved_transferred_and_committed_with_a_proof() ->
         .mount(&storage)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/uploads/commit"))
+        .and(path("/api/obo/uploads/commit"))
         .and(header("authorization", "Proof sap_briefcase-proof"))
         .respond_with(ResponseTemplate::new(200).set_body_json(status("committed")))
         .expect(1)
@@ -108,7 +108,7 @@ async fn generated_audio_is_reserved_transferred_and_committed_with_a_proof() ->
         .await;
     let permanent = format!("{}/zQo/apps/waveform/{}", storage.uri(), filename.as_str());
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path":"apps/waveform"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items":[{"id":entry_id,"type":"file","name":filename.as_str(),"path":format!("apps/waveform/{}", filename.as_str()),"content_type":"audio/mpeg","size":audio.bytes().len(),"permanent_url":permanent,"origin_app_id":"waveform","deleted_at":null}],"next_cursor":null})))
         .expect(1)
@@ -147,7 +147,7 @@ async fn upload_refusals_and_missing_routes_are_classified() -> TestResult {
     ] {
         let storage = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/api/v1/obo/uploads/reserve"))
+            .and(path("/api/obo/uploads/reserve"))
             .respond_with(ResponseTemplate::new(status))
             .mount(&storage)
             .await;
@@ -178,7 +178,7 @@ async fn sources_resolve_through_their_folder_and_are_read_with_a_proof() -> Tes
     let entry_id = Uuid::new_v4();
     let url = format!("{}/zQo/apps/waveform/voice%20note.mp3", storage.uri());
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path":"apps/waveform"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items":[
             {"id":Uuid::new_v4(),"type":"file","name":"other.mp3","path":"apps/waveform/other.mp3"},
@@ -187,7 +187,7 @@ async fn sources_resolve_through_their_folder_and_are_read_with_a_proof() -> Tes
         .mount(&storage)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/files/read"))
+        .and(path("/api/obo/files/read"))
         .and(header("authorization", "Proof sap_briefcase-proof"))
         .and(body_partial_json(
             json!({"entry_id":entry_id,"download":false}),
@@ -221,7 +221,7 @@ async fn sources_resolve_through_their_folder_and_are_read_with_a_proof() -> Tes
     assert_no_retired_headers(&requests);
     let probe = requests
         .iter()
-        .filter(|request| request.url.path() == "/api/v1/obo/files/read")
+        .filter(|request| request.url.path() == "/api/obo/files/read")
         .nth(1)
         .ok_or("probe")?;
     let probe_body: serde_json::Value = serde_json::from_slice(&probe.body)?;
@@ -272,7 +272,7 @@ async fn the_stt_folder_is_found_through_what_is_inside_it() -> TestResult {
     let storage = MockServer::start().await;
     let folder = Uuid::new_v4();
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(header("authorization", "Proof sap_briefcase-proof"))
         .and(body_partial_json(json!({"path": null, "parent_id": null})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items":[{"id":Uuid::new_v4(),"type":"file","name":"note.mp3","path":"apps/waveform/note.mp3","parent_id":folder,"permanent_url":format!("{}/c:ada/apps/waveform/note.mp3", storage.uri()),"origin_app_id":"waveform","deleted_at":null}],"next_cursor":null})))
@@ -280,7 +280,7 @@ async fn the_stt_folder_is_found_through_what_is_inside_it() -> TestResult {
         .mount(&storage)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path": "apps"})))
         .respond_with(ResponseTemplate::new(404))
         .expect(0)
@@ -300,7 +300,7 @@ async fn an_empty_stt_folder_hidden_from_waveform_is_not_found_and_a_listed_one_
 -> TestResult {
     let storage = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path": null})))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({"items":[],"next_cursor":null})),
@@ -308,7 +308,7 @@ async fn an_empty_stt_folder_hidden_from_waveform_is_not_found_and_a_listed_one_
         .mount(&storage)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path": "apps"})))
         .respond_with(ResponseTemplate::new(404))
         .expect(1)
@@ -324,7 +324,7 @@ async fn an_empty_stt_folder_hidden_from_waveform_is_not_found_and_a_listed_one_
     let legacy = MockServer::start().await;
     let folder = Uuid::new_v4();
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path": null})))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({"items":[],"next_cursor":null})),
@@ -332,7 +332,7 @@ async fn an_empty_stt_folder_hidden_from_waveform_is_not_found_and_a_listed_one_
         .mount(&legacy)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path": "apps"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items":[{"id":folder,"type":"folder","name":"waveform","path":"apps/waveform","origin_app_id":"waveform","deleted_at":null}],"next_cursor":null})))
         .mount(&legacy)
@@ -349,12 +349,12 @@ async fn an_empty_stt_folder_hidden_from_waveform_is_not_found_and_a_listed_one_
 async fn an_empty_stt_folder_is_identified_by_its_authorized_listing_metadata() -> TestResult {
     let storage = MockServer::start().await;
     let folder = Uuid::new_v4();
-    Mock::given(method("POST")).and(path("/api/v1/obo/entries/list"))
+    Mock::given(method("POST")).and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path":null})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items":[],"folder":{"id":folder,"type":"folder","path":"apps/waveform","origin_app_id":"waveform"}})))
         .expect(1).mount(&storage).await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path":"apps"})))
         .respond_with(ResponseTemplate::new(403))
         .expect(0)

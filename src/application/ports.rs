@@ -273,7 +273,7 @@ pub enum BriefcaseError {
 /// Generated speech Waveform keeps when it cannot or must not store it in Briefcase.
 #[derive(Clone, Debug)]
 pub struct HeldAudio {
-    /// Canonical request id; the download path is `/api/v1/audio/{request_id}`.
+    /// Canonical request id; the download path is `/api/audio/{request_id}`.
     pub request_id: RequestId,
     /// Owner's private storage key.
     pub owner: ActorId,

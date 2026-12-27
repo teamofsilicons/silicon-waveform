@@ -108,7 +108,7 @@ impl ServicePolicy {
     /// Constructs policy with a finite, representable lease period.
     ///
     /// `public_base_url` is Waveform's own public origin; held audio is served at
-    /// `{public_base_url}/api/v1/audio/{request_id}`.
+    /// `{public_base_url}/api/audio/{request_id}`.
     ///
     /// # Errors
     ///
@@ -170,7 +170,7 @@ impl ServicePolicy {
     pub fn held_audio_url(&self, request_id: RequestId) -> Url {
         let mut url = self.public_base_url.clone();
         let base = url.path().trim_end_matches('/').to_owned();
-        url.set_path(&format!("{base}/api/v1/audio/{request_id}"));
+        url.set_path(&format!("{base}/api/audio/{request_id}"));
         url
     }
 }

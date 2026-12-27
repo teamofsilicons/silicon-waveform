@@ -54,7 +54,7 @@ pub struct AccountRef {
     pub id: Option<String>,
 }
 
-/// `GET /api/v1/me`: the account an access token belongs to.
+/// `GET /api/me`: the account an access token belongs to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Me {
     /// Always true in a successful answer.
@@ -90,7 +90,7 @@ pub struct LoginStatus {
     pub message: Option<String>,
 }
 
-/// `GET /api/v1/accounts`: where to sign in to this Waveform. Public.
+/// `GET /api/accounts`: where to sign in to this Waveform. Public.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AccountsInfo {
     /// Waveform's app id at Silicon Accounts (`waveform`).
@@ -119,7 +119,7 @@ pub struct VoiceProfileRef {
     pub revision: i32,
 }
 
-/// Request for synthesis (`POST /api/v1/tts`).
+/// Request for synthesis (`POST /api/tts`).
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct TtsRequest {
     /// Text to speak (1-4096 characters, not only whitespace).
@@ -143,7 +143,7 @@ pub struct TtsRequest {
     pub provider_keys: ProviderKeys,
 }
 
-/// Request for transcription (`POST /api/v1/stt`).
+/// Request for transcription (`POST /api/stt`).
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct SttRequest {
     /// Permanent Briefcase URL of an audio file in the account's own Briefcase files.
@@ -436,7 +436,7 @@ pub struct ElevenLabsVoiceSettings {
     pub speed: f64,
 }
 
-/// An account's speech settings (`GET`/`PATCH /api/v1/preferences`).
+/// An account's speech settings (`GET`/`PATCH /api/preferences`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Preferences {
     /// The account these settings belong to.
@@ -573,7 +573,7 @@ pub struct SourceFolder {
     pub folder_path: String,
 }
 
-/// An MP3 Waveform holds for the account (`GET /api/v1/audio/{request_id}`).
+/// An MP3 Waveform holds for the account (`GET /api/audio/{request_id}`).
 #[derive(Clone, PartialEq, Eq)]
 pub struct HeldAudio {
     /// The audio bytes.

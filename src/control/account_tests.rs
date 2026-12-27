@@ -39,7 +39,7 @@ async fn me(harness: &Harness, authorization: &str) -> Result<Value, Box<dyn std
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", authorization)],
         None,
     )
@@ -50,7 +50,7 @@ async fn me(harness: &Harness, authorization: &str) -> Result<Value, Box<dyn std
 
 /// How many times Waveform asked Silicon Accounts about `uuid`.
 async fn lookups_of(harness: &Harness, uuid: &str) -> Result<usize, Box<dyn std::error::Error>> {
-    let wanted = format!("/v1/accounts/{uuid}");
+    let wanted = format!("/accounts/{uuid}");
     Ok(harness
         .accounts
         .server
@@ -91,7 +91,7 @@ async fn a_cached_id_follows_the_newest_verified_credential() -> TestResult {
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/preferences?account=c:ada-lovelace",
+        "/api/preferences?account=c:ada-lovelace",
         &[("authorization", &lovelace)],
         None,
     )
@@ -103,7 +103,7 @@ async fn a_cached_id_follows_the_newest_verified_credential() -> TestResult {
     let (_, scout) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &bearer(&harness.token(SCOUT)))],
         None,
     )
@@ -145,7 +145,7 @@ async fn a_cached_id_follows_the_newest_verified_credential() -> TestResult {
     let (status, _) = send(
         &harness.app,
         "GET",
-        &format!("/api/v1/audio/{}", uuid::Uuid::new_v4()),
+        &format!("/api/audio/{}", uuid::Uuid::new_v4()),
         &[("authorization", "Proof sap_current-id")],
         None,
     )
@@ -176,7 +176,7 @@ async fn a_former_custodian_is_refused_once_the_cached_custodian_is_stale() -> T
     let (status, _) = send(
         &harness.app,
         "GET",
-        "/api/v1/jobs?account=K1E",
+        "/api/jobs?account=K1E",
         &[("authorization", &ada)],
         None,
     )
@@ -198,7 +198,7 @@ async fn a_former_custodian_is_refused_once_the_cached_custodian_is_stale() -> T
     let (_, listed) = send(
         &harness.app,
         "GET",
-        "/api/v1/silicons",
+        "/api/silicons",
         &[("authorization", &ada)],
         None,
     )
@@ -208,19 +208,19 @@ async fn a_former_custodian_is_refused_once_the_cached_custodian_is_stale() -> T
     // So does every route that names it.
     sqlx::query(make_stale).execute(&harness.pool).await?;
     let attempts: [(&str, &str, Option<Value>); 5] = [
-        ("GET", "/api/v1/jobs?account=K1E", None),
+        ("GET", "/api/jobs?account=K1E", None),
         (
             "PATCH",
-            "/api/v1/preferences?account=K1E",
+            "/api/preferences?account=K1E",
             Some(json!({"voice_profile":"puck"})),
         ),
         (
             "PUT",
-            "/api/v1/provider-keys/openai?account=K1E",
+            "/api/provider-keys/openai?account=K1E",
             Some(json!({"api_key":"sk-former-custodian"})),
         ),
-        ("DELETE", "/api/v1/storage-authorizations?account=K1E", None),
-        ("GET", "/api/v1/provider-keys?account=K1E", None),
+        ("DELETE", "/api/storage-authorizations?account=K1E", None),
+        ("GET", "/api/provider-keys?account=K1E", None),
     ];
     for (verb, route, body) in attempts {
         let (status, answer) =
@@ -239,7 +239,7 @@ async fn a_former_custodian_is_refused_once_the_cached_custodian_is_stale() -> T
     let (status, _) = send(
         &harness.app,
         "GET",
-        "/api/v1/jobs?account=K1E",
+        "/api/jobs?account=K1E",
         &[("authorization", &bob)],
         None,
     )
@@ -249,7 +249,7 @@ async fn a_former_custodian_is_refused_once_the_cached_custodian_is_stale() -> T
     let (_, listed) = send(
         &harness.app,
         "GET",
-        "/api/v1/silicons",
+        "/api/silicons",
         &[("authorization", &bob)],
         None,
     )
@@ -260,7 +260,7 @@ async fn a_former_custodian_is_refused_once_the_cached_custodian_is_stale() -> T
     let (status, body) = send(
         &harness.app,
         "PATCH",
-        "/api/v1/preferences?account=K1E",
+        "/api/preferences?account=K1E",
         &[("authorization", &bob)],
         Some(json!({"voice_profile":"puck"})),
     )
@@ -272,7 +272,7 @@ async fn a_former_custodian_is_refused_once_the_cached_custodian_is_stale() -> T
     harness.accounts.server.reset().await;
     remount_keys(&harness).await;
     Mock::given(method("GET"))
-        .and(path("/v1/accounts/K1E"))
+        .and(path("/accounts/K1E"))
         .respond_with(ResponseTemplate::new(503))
         .mount(&harness.accounts.server)
         .await;
@@ -282,7 +282,7 @@ async fn a_former_custodian_is_refused_once_the_cached_custodian_is_stale() -> T
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/jobs?account=K1E",
+        "/api/jobs?account=K1E",
         &[("authorization", &bob)],
         None,
     )
@@ -292,7 +292,7 @@ async fn a_former_custodian_is_refused_once_the_cached_custodian_is_stale() -> T
     let (_, listed) = send(
         &harness.app,
         "GET",
-        "/api/v1/silicons",
+        "/api/silicons",
         &[("authorization", &bob)],
         None,
     )
@@ -325,7 +325,7 @@ async fn naming_accounts_is_bounded_per_caller_and_never_caches_strangers() -> T
         .await;
     Mock::given(method("GET"))
         .and(wiremock::matchers::path_regex(
-            "^/v1/accounts/by-id/si:probe-",
+            "^/accounts/by-id/si:probe-",
         ))
         .respond_with(
             ResponseTemplate::new(404)
@@ -338,7 +338,7 @@ async fn naming_accounts_is_bounded_per_caller_and_never_caches_strangers() -> T
     }
     wait_for_custodian(&harness, SCOUT.0).await?;
     let ada = bearer(&harness.token(ADA));
-    let jobs = |selector: &str| format!("/api/v1/jobs?account={selector}");
+    let jobs = |selector: &str| format!("/api/jobs?account={selector}");
 
     // Another Carbon's Silicon is refused and leaves nothing in Waveform's cache.
     let (status, _) = send(
@@ -374,7 +374,7 @@ async fn naming_accounts_is_bounded_per_caller_and_never_caches_strangers() -> T
         .await
         .ok_or("requests")?
         .iter()
-        .filter(|request| request.url.path() == "/v1/accounts/by-id/si:probe-0")
+        .filter(|request| request.url.path() == "/accounts/by-id/si:probe-0")
         .count();
     assert_eq!(asked, 1);
     // Ada has now made 2 lookups; 28 more distinct names are allowed this minute.
@@ -441,7 +441,7 @@ async fn a_stored_record_of_the_other_kind_shows_no_data() -> TestResult {
     sqlx::query("INSERT INTO waveform_accounts(account_uuid, kind, current_id) VALUES('zQo', 'silicon', 'si:scout-earlier')")
         .execute(&harness.pool)
         .await?;
-    for route in ["/api/v1/me", "/api/v1/jobs", "/api/v1/preferences"] {
+    for route in ["/api/me", "/api/jobs", "/api/preferences"] {
         let (status, body) = send(
             &harness.app,
             "GET",
@@ -471,7 +471,7 @@ async fn a_stored_record_of_the_other_kind_shows_no_data() -> TestResult {
 /// Silicon Accounts answers that `uuid` was deleted.
 async fn deleted_at_accounts(harness: &Harness, uuid: &str) {
     Mock::given(method("GET"))
-        .and(path(format!("/v1/accounts/{uuid}")))
+        .and(path(format!("/accounts/{uuid}")))
         .respond_with(ResponseTemplate::new(404).set_body_json(json!({"error":{
             "code":"account_deleted","message":format!("The account {uuid} was deleted at 2026-10-10T00:00:00.000Z.")}})))
         .mount(&harness.accounts.server)
@@ -506,7 +506,7 @@ async fn speak_with_proof(
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/tts",
+        "/api/tts",
         &[("authorization", proof), ("idempotency-key", key)],
         Some(json!({"text": "A private line spoken through another app."})),
     )
@@ -545,7 +545,7 @@ async fn accounts_no_webhook_reaches_are_checked_daily_and_purged_once_deleted()
     let (status, _) = send(
         &harness.app,
         "PATCH",
-        "/api/v1/preferences?account=Hv5",
+        "/api/preferences?account=Hv5",
         &[("authorization", &bearer(&harness.token(ADA)))],
         Some(json!({"voice_profile":"puck"})),
     )
@@ -607,7 +607,7 @@ async fn accounts_no_webhook_reaches_are_checked_daily_and_purged_once_deleted()
         .execute(&harness.pool)
         .await?;
     Mock::given(method("GET"))
-        .and(path("/v1/accounts/B0b"))
+        .and(path("/accounts/B0b"))
         .respond_with(ResponseTemplate::new(404).set_body_json(
             json!({"error":{"code":"account_not_found","message":"No account has the uuid 'B0b'."}}),
         ))
@@ -624,7 +624,7 @@ async fn accounts_no_webhook_reaches_are_checked_daily_and_purged_once_deleted()
     harness.accounts.server.reset().await;
     remount_keys(&harness).await;
     Mock::given(method("GET"))
-        .and(path("/v1/accounts/zQo"))
+        .and(path("/accounts/zQo"))
         .respond_with(ResponseTemplate::new(503))
         .mount(&harness.accounts.server)
         .await;
@@ -664,7 +664,7 @@ async fn a_custodian_check_that_finds_the_silicon_deleted_purges_it() -> TestRes
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/jobs?account=K1E",
+        "/api/jobs?account=K1E",
         &[("authorization", &bearer(&harness.token(ADA)))],
         None,
     )
@@ -713,7 +713,7 @@ async fn sign_outs_and_deletions_before_the_first_request_are_honoured() -> Test
         let (status, body) = send(
             &harness.app,
             "GET",
-            "/api/v1/me",
+            "/api/me",
             &[("authorization", token)],
             None,
         )
@@ -724,7 +724,7 @@ async fn sign_outs_and_deletions_before_the_first_request_are_honoured() -> Test
     let (status, _) = send(
         &harness.app,
         "POST",
-        "/api/v1/tts",
+        "/api/tts",
         &[
             ("authorization", &cal_before),
             ("idempotency-key", "after-deletion-1"),
@@ -753,7 +753,7 @@ async fn a_silicon_found_deleted_on_its_first_request_is_refused() -> TestResult
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &bearer(&harness.token(SCOUT)))],
         None,
     )
@@ -790,7 +790,7 @@ async fn the_background_check_fills_a_linked_silicons_custodian() -> TestResult 
     let (_, listed) = send(
         &harness.app,
         "GET",
-        "/api/v1/silicons",
+        "/api/silicons",
         &[("authorization", &ada)],
         None,
     )
@@ -801,7 +801,7 @@ async fn the_background_check_fills_a_linked_silicons_custodian() -> TestResult 
     let (_, listed) = send(
         &harness.app,
         "GET",
-        "/api/v1/silicons",
+        "/api/silicons",
         &[("authorization", &ada)],
         None,
     )
@@ -844,7 +844,7 @@ async fn canonical_128_bit_accounts_reach_tokens_custodians_and_pending_events()
     let (status, body) = send(
         &harness.app,
         "GET",
-        &format!("/api/v1/preferences?account={}", CHILD.0),
+        &format!("/api/preferences?account={}", CHILD.0),
         &[("authorization", &auth)],
         None,
     )

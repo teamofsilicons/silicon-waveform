@@ -158,7 +158,7 @@ async fn an_unknown_kid_refetches_the_key_set_at_most_once_per_interval() -> Tes
 async fn introspection_is_cached_and_uses_app_credentials() -> TestResult {
     let accounts = TestAccounts::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/oauth/introspect"))
+        .and(path("/oauth/introspect"))
         .and(header_exists("authorization"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"active": false})))
         .expect(1)
@@ -198,14 +198,14 @@ async fn an_ended_sign_in_stays_ended_while_silicon_accounts_is_away() -> TestRe
 async fn proof_refresh_is_idempotent_and_classifies_refusals() -> TestResult {
     let accounts = TestAccounts::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/proofs/refresh"))
+        .and(path("/proofs/refresh"))
         .and(header("idempotency-key", "refresh-key-1"))
         .and(header("x-accounts-telemetry", "off"))
         .respond_with(ResponseTemplate::new(200).set_body_json(issued_proof("sap_new", "sapr_new")))
         .mount(&accounts.server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/v1/proofs/refresh"))
+        .and(path("/proofs/refresh"))
         .and(header("idempotency-key", "reused"))
         .respond_with(ResponseTemplate::new(400).set_body_json(
             json!({"error":{"code":"proof_refresh_token_reused","message":"reused"}}),
@@ -213,7 +213,7 @@ async fn proof_refresh_is_idempotent_and_classifies_refusals() -> TestResult {
         .mount(&accounts.server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/v1/proofs/refresh"))
+        .and(path("/proofs/refresh"))
         .and(header("idempotency-key", "down"))
         .respond_with(ResponseTemplate::new(503))
         .mount(&accounts.server)
@@ -223,7 +223,7 @@ async fn proof_refresh_is_idempotent_and_classifies_refusals() -> TestResult {
         ("sign-in", "sign_in_revoked"),
     ] {
         Mock::given(method("POST"))
-            .and(path("/v1/proofs/refresh"))
+            .and(path("/proofs/refresh"))
             .and(header("idempotency-key", key))
             .respond_with(ResponseTemplate::new(410).set_body_json(json!({"error":{
                 "code":"proof_revoked","message":"revoked",
@@ -270,7 +270,7 @@ async fn lookups_and_revocations_tolerate_missing_records() -> TestResult {
         .account("K1E", "silicon", "si:scout", Some(("zQo", "c:ada")))
         .await;
     Mock::given(method("GET"))
-        .and(path("/v1/accounts/nope"))
+        .and(path("/accounts/nope"))
         .respond_with(
             ResponseTemplate::new(404)
                 .set_body_json(json!({"error":{"code":"account_not_found","message":"no"}})),
@@ -278,7 +278,7 @@ async fn lookups_and_revocations_tolerate_missing_records() -> TestResult {
         .mount(&accounts.server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/v1/proofs/revoke"))
+        .and(path("/proofs/revoke"))
         .respond_with(
             ResponseTemplate::new(404)
                 .set_body_json(json!({"error":{"code":"proof_not_found","message":"no"}})),
@@ -287,7 +287,7 @@ async fn lookups_and_revocations_tolerate_missing_records() -> TestResult {
         .await;
     Mock::given(method("GET"))
         .and(path(
-            "/v1/accounts/by-id/si:a-handle-far-too-long-to-be-valid",
+            "/accounts/by-id/si:a-handle-far-too-long-to-be-valid",
         ))
         .respond_with(ResponseTemplate::new(422).set_body_json(
             json!({"error":{"code":"invalid_id","message":"An id is at most 32 characters."}}),
@@ -295,12 +295,12 @@ async fn lookups_and_revocations_tolerate_missing_records() -> TestResult {
         .mount(&accounts.server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/v1/accounts/by-id/si:outage"))
+        .and(path("/accounts/by-id/si:outage"))
         .respond_with(ResponseTemplate::new(503))
         .mount(&accounts.server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/v1/accounts/G0ne"))
+        .and(path("/accounts/G0ne"))
         .respond_with(ResponseTemplate::new(404).set_body_json(
             json!({"error":{"code":"account_deleted","message":"The account G0ne was deleted at 2026-10-01T00:00:00Z."}}),
         ))
@@ -402,8 +402,8 @@ async fn a_photo_link_from_before_the_address_change_is_shown_with_the_new_addre
     gateway.learn_keys().await;
     let backend = accounts.server.uri();
     let (new, same) = (
-        format!("{backend}/v1/photos/zQo?v=3&size=96"),
-        format!("{backend}/v1/photos/zQo"),
+        format!("{backend}/photos/zQo?v=3&size=96"),
+        format!("{backend}/photos/zQo"),
     );
     for (saved, shown) in [
         (
@@ -465,7 +465,7 @@ async fn reading_an_account_leaves_its_saved_photo_link_as_it_is() -> TestResult
     let account = directory.load(&"zQo".parse()?).await?.ok_or("account")?;
     assert_eq!(
         account.pfp_url,
-        Some(format!("{backend}/v1/photos/zQo?v=3"))
+        Some(format!("{backend}/photos/zQo?v=3"))
     );
     // The name is missing, so the profile is asked for; Silicon Accounts does not answer here.
     let account = directory.complete_profile(account, "token").await;

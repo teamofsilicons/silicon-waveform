@@ -8,10 +8,10 @@ machine-readable contract is [`openapi.yaml`](./openapi.yaml); the shorter usage
 ### Base URL
 
 ```text
-https://backend.waveform.teamofsilicons.com/api/v1
+https://backend.waveform.teamofsilicons.com/api
 ```
 
-Until 26 December 2026 the address was `https://api.waveform.teamofsilicons.com/api/v1`, which is gone. Version 0.7.1 and
+Until 26 December 2026 the address was `https://api.waveform.teamofsilicons.com/api`, which is gone. Version 0.7.1 and
 earlier of the command line and the Rust client still call it, so update them to 0.8.0.
 
 Waveform provides a provider-independent interface for text-to-speech and speech-to-text. TTS uses the selected
@@ -246,7 +246,7 @@ Provider-private response bodies, credentials, input text, transcripts and file 
 ## Operational endpoints
 
 `GET /health/live` reports process liveness. `GET /health/ready` checks configuration, PostgreSQL, FFmpeg, provider
-availability and the required dependency contracts without billable provider calls. Both are outside `/api/v1`.
+availability and the required dependency contracts without billable provider calls. Both are outside `/api`.
 Readiness does not prove remote credentials are valid.
 
 ## Complete flows

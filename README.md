@@ -51,8 +51,8 @@ The Next.js/Arc UI website lives in [`web/`](web/README.md). It uses hosted Sili
 
 ## Public API
 
-The base URL is `https://backend.waveform.teamofsilicons.com/api/v1`.
-Until 26 December 2026 the address was `https://api.waveform.teamofsilicons.com/api/v1`, which is gone. Version 0.7.1 and
+The base URL is `https://backend.waveform.teamofsilicons.com/api`.
+Until 26 December 2026 the address was `https://api.waveform.teamofsilicons.com/api`, which is gone. Version 0.7.1 and
 earlier of the command line and the Rust client still call it, so update them to 0.8.0.
 
 - `POST /tts` synthesizes text (with an optional BCP 47 language hint and voice profile), normalizes it to MP3, stores

@@ -52,7 +52,7 @@ impl DeepgramProvider {
         }
     }
 
-    /// Sends bounded raw media to `/v1/listen`.
+    /// Sends bounded raw media to `/listen`.
     async fn transcribe_media(
         &self,
         request: &SttProviderRequest,
@@ -194,7 +194,7 @@ mod tests {
     async fn sends_raw_media_with_exact_model_and_hint() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/v1/listen"))
+            .and(path("/listen"))
             .and(query_param("model", DEEPGRAM_MODEL))
             .and(query_param("language", "fr"))
             .and(query_param("smart_format", "true"))

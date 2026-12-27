@@ -47,7 +47,7 @@ minutes). A refused short-lived token is `SignInError::SltRefused` with an exact
 - `sign_in.refresh(&refresh_token)` rotates the pair. The old refresh token stops working, and presenting a used one
   ends the whole sign-in (`SignInError::SignInEnded`), so refresh one at a time and store the new pair before using
   it.
-- `sign_in.revoke(&refresh_token)` signs out (`POST /v1/oauth/revoke` with `client_id=waveform`).
+- `sign_in.revoke(&refresh_token)` signs out (`POST /oauth/revoke` with `client_id=waveform`).
 
 `SignIn::new` accepts `https://` origins, and `http://` only for this machine.
 

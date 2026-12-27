@@ -18,12 +18,12 @@ use http::HeaderValue;
 use tokio::sync::Semaphore;
 use tracing::Instrument as _;
 
-use super::{error::ApiError, headers};
+use super::{ApiState, error::ApiError, headers};
 use crate::shutdown::Stopping;
 
 const REQUEST_ID_HEADER: &str = "x-request-id";
-const TTS_PATH: &str = "/api/v1/tts";
-const STT_PATH: &str = "/api/v1/stt";
+const TTS_PATH: &str = "/api/tts";
+const STT_PATH: &str = "/api/stt";
 const LIVENESS_PATH: &str = "/health/live";
 const READINESS_PATH: &str = "/health/ready";
 /// Asked every few seconds by Kubernetes. `/readyz` limits itself (see `DatabaseProbe`), so
@@ -154,6 +154,20 @@ pub async fn trace_request(request: Request<Body>, next: Next) -> Response {
     .await
 }
 
+pub async fn count_requests(
+    State(state): State<ApiState>,
+    request: Request<Body>,
+    next: Next,
+) -> Response {
+    let raw_path = request.uri().path().to_owned();
+    let path = request.extensions().get::<MatchedPath>().map(|route| route.as_str().to_owned()).unwrap_or_else(|| "<unmatched>".to_owned());
+    let response = next.run(request).await;
+    if !matches!(raw_path.as_str(), "/health" | "/healthz" | "/readyz" | "/health/live" | "/health/ready") {
+        state.health.record(&path);
+    }
+    response
+}
+
 /// While this copy stops, each answer also ends its connection, so that callers which keep
 /// connections open move on to another copy before this one closes them.
 pub async fn close_when_stopping(
@@ -247,7 +261,7 @@ mod tests {
         assert_eq!(admission_class("/health/ready"), AdmissionClass::Readiness);
         assert_eq!(admission_class("/healthz"), AdmissionClass::Bypass);
         assert_eq!(admission_class("/readyz"), AdmissionClass::Bypass);
-        assert_eq!(admission_class("/api/v1/tts"), AdmissionClass::Public);
+        assert_eq!(admission_class("/api/tts"), AdmissionClass::Public);
     }
 
     #[test]
@@ -260,15 +274,15 @@ mod tests {
         );
 
         assert_eq!(
-            deadlines.for_path("/api/v1/tts"),
+            deadlines.for_path("/api/tts"),
             Some(Duration::from_secs(305))
         );
         assert_eq!(
-            deadlines.for_path("/api/v1/stt"),
+            deadlines.for_path("/api/stt"),
             Some(Duration::from_secs(605))
         );
         assert_eq!(
-            deadlines.for_path("/api/v1/capabilities"),
+            deadlines.for_path("/api/capabilities"),
             Some(Duration::from_secs(10))
         );
         assert_eq!(deadlines.for_path("/health/live"), None);

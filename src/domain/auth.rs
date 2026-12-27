@@ -352,13 +352,13 @@ impl AuthFailure {
             }
             Self::AccountDeleted => "A deleted account cannot use Waveform.",
             Self::InvalidProof => {
-                "Issue a fresh User verification proof for receiving_app waveform (POST /v1/proofs/user-verification) or refresh it."
+                "Issue a fresh User verification proof for receiving_app waveform (POST /proofs/user-verification) or refresh it."
             }
             Self::ProofWithoutAccount => {
-                "Issue a User verification proof (POST /v1/proofs/user-verification) with the account's access token at your app."
+                "Issue a User verification proof (POST /proofs/user-verification) with the account's access token at your app."
             }
             Self::ProofScopeMissing => {
-                "Request the scope this route needs: waveform.tts for /api/v1/tts and /api/v1/audio, waveform.stt for /api/v1/stt and /api/v1/stt/source-target."
+                "Request the scope this route needs: waveform.tts for /api/tts and /api/audio, waveform.stt for /api/stt and /api/stt/source-target."
             }
             Self::ProofIssuerNotAllowed => {
                 "Waveform's operator must add the app to WAVEFORM_PROOF_ISSUERS for this scope."

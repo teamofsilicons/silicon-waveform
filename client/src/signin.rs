@@ -594,7 +594,7 @@ impl SignIn {
         self
     }
 
-    /// `POST /v1/device/authorize`: starts a Carbon's device sign-in. Show the user code and
+    /// `POST /device/authorize`: starts a Carbon's device sign-in. Show the user code and
     /// [`DeviceCode::browser_url`], then call [`SignIn::wait_for_device`].
     ///
     /// # Errors
@@ -732,7 +732,7 @@ impl SignIn {
         }
         let bytes = self
             .post_form(
-                &["v1", "oauth", "token"],
+                &["oauth", "token"],
                 &[
                     ("grant_type", SLT_GRANT_TYPE),
                     ("slt", slt),
@@ -768,7 +768,7 @@ impl SignIn {
         Tokens::from_response(response, now())
     }
 
-    /// Ends the sign-in at Silicon Accounts (`POST /v1/oauth/revoke` with `client_id` alone).
+    /// Ends the sign-in at Silicon Accounts (`POST /oauth/revoke` with `client_id` alone).
     /// Unknown or already revoked tokens succeed (RFC 7009).
     ///
     /// # Errors
@@ -787,7 +787,7 @@ impl SignIn {
             "access_token"
         };
         self.post_form(
-            &["v1", "oauth", "revoke"],
+            &["oauth", "revoke"],
             &[
                 ("token", token),
                 ("token_type_hint", hint),

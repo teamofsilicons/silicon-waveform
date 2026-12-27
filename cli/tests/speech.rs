@@ -13,7 +13,7 @@ use wiremock::{
 fn tts_body(held: bool) -> serde_json::Value {
     if held {
         json!({"request_id":"0192b9f0-0000-7000-8000-000000000001","file_url":null,"temporary_url":null,
-            "audio_url":"http://127.0.0.1:4161/api/v1/audio/0192b9f0-0000-7000-8000-000000000001",
+            "audio_url":"http://127.0.0.1:4161/api/audio/0192b9f0-0000-7000-8000-000000000001",
             "storage":{"status":"held","reason":"briefcase_unavailable","message":"Briefcase did not answer.","expires_at":"2099-01-01T00:00:00Z"},
             "media_type":"audio/mpeg","provider":"gemini","duration_ms":1200})
     } else {
@@ -30,7 +30,7 @@ async fn request_controls_and_keys_reach_only_the_speech_request() {
     let key_path = home.root.join("input.key");
     fs::write(&key_path, "request-private-key\n").unwrap();
     Mock::given(method("POST"))
-        .and(path("/api/v1/tts"))
+        .and(path("/api/tts"))
         .and(header("authorization", "Bearer eyJ-speech"))
         .and(body_json(json!({"text":"Hello","provider_order":["gemini"],"auto_fallback":false,
             "provider_options":{"gemini":{"scene":"A quiet room"}},"provider_keys":{"gemini":"request-private-key"}})))
@@ -81,7 +81,7 @@ async fn request_controls_and_keys_reach_only_the_speech_request() {
     );
 
     Mock::given(method("POST"))
-        .and(path("/api/v1/stt"))
+        .and(path("/api/stt"))
         .and(body_json(json!({"file_url":"https://briefcase.test/audio","provider_keys":{"openai":"stdin-private-key"}})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"request_id":"fixture","transcript":"Hello",
             "provider":"openai","detected_language":"en","duration_ms":100})))
@@ -111,7 +111,7 @@ async fn saved_provider_keys_are_read_from_stdin_and_never_echoed() {
     let stubs = Stubs::start().await;
     sign_in(&home, &stubs, "carbon", "eyJ-keys", "sar_keys", 1800).await;
     Mock::given(method("PUT"))
-        .and(path("/api/v1/provider-keys/gemini"))
+        .and(path("/api/provider-keys/gemini"))
         .and(body_json(json!({"api_key":"saved-private-key"})))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
@@ -171,7 +171,7 @@ async fn maximum_unicode_gemini_controls_fit_file_and_stdin_inputs() {
     let controls = home.root.join("controls.json");
     fs::write(&controls, literal).unwrap();
     Mock::given(method("POST"))
-        .and(path("/api/v1/tts"))
+        .and(path("/api/tts"))
         .and(body_json(json!({"text":"Hello","provider_order":["gemini"],"auto_fallback":false,"provider_options":options})))
         .respond_with(ResponseTemplate::new(200).set_body_json(tts_body(false)))
         .expect(2)
@@ -215,19 +215,19 @@ async fn a_custodian_selects_a_silicon_for_its_data_and_never_for_speech() {
     .await;
     for (route, body) in [
         (
-            "/api/v1/jobs",
+            "/api/jobs",
             json!({"account":{"uuid":"K1E","id":"si:scout"},"items":[],"next_cursor":null}),
         ),
         (
-            "/api/v1/preferences",
+            "/api/preferences",
             json!({"account":{"uuid":"K1E","id":"si:scout"},"voice_profile":"puck"}),
         ),
         (
-            "/api/v1/provider-keys",
+            "/api/provider-keys",
             json!({"account":{"uuid":"K1E","id":"si:scout"},"items":[]}),
         ),
         (
-            "/api/v1/storage-authorizations",
+            "/api/storage-authorizations",
             json!({"account":{"uuid":"K1E","id":"si:scout"},"briefcase":{"status":"missing"}}),
         ),
     ] {
@@ -280,14 +280,14 @@ async fn an_app_acting_for_an_account_sends_its_proof_and_needs_no_sign_in() {
     let proof = home.root.join("proof");
     fs::write(&proof, "sap_interface_private_proof\n").unwrap();
     Mock::given(method("POST"))
-        .and(path("/api/v1/tts"))
+        .and(path("/api/tts"))
         .and(header("authorization", "Proof sap_interface_private_proof"))
         .respond_with(ResponseTemplate::new(200).set_body_json(tts_body(true)))
         .expect(1)
         .mount(&stubs.waveform)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/v1/audio/0192b9f0-0000-7000-8000-000000000001"))
+        .and(path("/api/audio/0192b9f0-0000-7000-8000-000000000001"))
         .and(header("authorization", "Proof sap_interface_private_proof"))
         .respond_with(
             ResponseTemplate::new(200)
@@ -369,7 +369,7 @@ async fn missing_briefcase_access_names_the_command_and_the_exact_retry() {
     let stubs = Stubs::start().await;
     sign_in(&home, &stubs, "silicon", "eyJ-stt", "sar_stt", 1800).await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/stt"))
+        .and(path("/api/stt"))
         .respond_with(ResponseTemplate::new(403).set_body_json(json!({"error":{
             "code":"storage_authorization_required",
             "message":"Waveform has no Briefcase access for si:scout, so it cannot read the source."}})))
@@ -397,7 +397,7 @@ async fn missing_briefcase_access_names_the_command_and_the_exact_retry() {
         "{hint}"
     );
     Mock::given(method("POST"))
-        .and(path("/api/v1/storage-authorizations"))
+        .and(path("/api/storage-authorizations"))
         .and(header("authorization", "Bearer eyJ-stt"))
         .respond_with(ResponseTemplate::new(201).set_body_json(json!({"account":{"uuid":"K1E","id":"si:scout"},
             "briefcase":{"status":"active","receiving_app":"briefcase","scopes":["briefcase.files.read"]}})))

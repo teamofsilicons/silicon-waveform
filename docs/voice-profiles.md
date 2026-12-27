@@ -7,17 +7,17 @@ provider's capitalization.
 
 ## Usage
 
-List the catalog with `GET /api/v1/voice-profiles` (any signed-in account; `waveform voice-profiles` in the CLI).
+List the catalog with `GET /api/voice-profiles` (any signed-in account; `waveform voice-profiles` in the CLI).
 The response is `{ "items": [...] }`, including each profile's Gemini voice, OpenAI voice, ElevenLabs configuration,
 revision, and listening-review status.
 
-Set an account default with `PATCH /api/v1/preferences`:
+Set an account default with `PATCH /api/preferences`:
 
 ```json
 { "voice_profile": "puck" }
 ```
 
-Override that choice for one generation with `POST /api/v1/tts`:
+Override that choice for one generation with `POST /api/tts`:
 
 ```json
 {
@@ -51,7 +51,7 @@ Every account starts with Waveform's default profile, which lives in the databas
 in code. Waveform saves it as the account's preference the first time the account uses Waveform; signing in again
 never overwrites a saved choice, and an account that had a choice before Silicon Accounts keeps it once its data is
 linked. A Carbon can read and change the default of a Silicon it looks after with
-`PATCH /api/v1/preferences?account=si:…` (`waveform preferences --account si:… --voice-profile …`).
+`PATCH /api/preferences?account=si:…` (`waveform preferences --account si:… --voice-profile …`).
 
 With speech fixtures on (`WAVEFORM_SPEECH_FIXTURES=true`, development and CI only), TTS returns the prerecorded clip
 of the resolved profile instead of calling a provider. Profile selection and metadata are real, but a fixture cannot

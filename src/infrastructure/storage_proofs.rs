@@ -73,7 +73,7 @@ pub struct StorageProofStatus {
     pub receiving_app: String,
     /// Scopes the proof carries.
     pub scopes: Vec<String>,
-    /// Proof id at Silicon Accounts (visible to the account at /v1/me/proofs).
+    /// Proof id at Silicon Accounts (visible to the account at /me/proofs).
     pub proof_id: Option<String>,
     /// When the current proof token expires.
     #[serde(with = "time::serde::rfc3339::option")]

@@ -192,7 +192,7 @@ impl BriefcaseHttp {
         }
         let path = api_root.path().trim_end_matches('/').to_owned();
         api_root.set_path(&if path.is_empty() {
-            "/api/v1/".to_owned()
+            "/api/".to_owned()
         } else {
             format!("{path}/")
         });

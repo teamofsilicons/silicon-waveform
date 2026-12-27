@@ -11,7 +11,7 @@ client are published by hand, with the steps below.
   release workflow refuses a tag that differs.
 - While Waveform is 0.x, a breaking change raises the minor version (0.5 → 0.6). The client and CLI stay on the same
   minor, because the CLI depends on the client by version.
-- The HTTP path stays `/api/v1`; the contract version (`X-Waveform-Contract-Version`, `GET /api/contracts`) records
+- The HTTP path stays `/api`; the contract version (`X-Waveform-Contract-Version`, `GET /api/contracts`) records
   breaking changes and the compatibility matrix ([API compatibility](api-contracts.md)).
 
 ## Build the CLI packages
@@ -106,7 +106,7 @@ did. Update them; nobody signs in again. Silicons need `silicon-accounts` 0.9.0 
 
 ## 0.7.1: the newer Silicon Accounts client
 
-The service, client and CLI are 0.7.1; the API stays `/api/v1` with contract 2.0.0, and signing in works as before.
+The service, client and CLI are 0.7.1; the API stays `/api` with contract 2.0.0, and signing in works as before.
 
 - **Dependencies.** `silicon-accounts-client` moves from 0.4.0 to 0.9.1. That clears three security warnings in the
   packages Waveform is built from: RUSTSEC-2026-0620 (`curve25519-dalek`), RUSTSEC-2026-0387 (`crypto-bigint`) and
@@ -116,10 +116,10 @@ The service, client and CLI are 0.7.1; the API stays `/api/v1` with contract 2.0
 
 ## 0.7.0: no telemetry
 
-Waveform records no telemetry. The service, client and CLI are 0.7.0; the API stays `/api/v1` with contract 2.0.0,
+Waveform records no telemetry. The service, client and CLI are 0.7.0; the API stays `/api` with contract 2.0.0,
 and clients and CLIs 0.6 keep working.
 
-- **Service.** The Space Station recorder and `POST /api/v1/telemetry` are gone. `GET`/`PATCH /preferences` no
+- **Service.** The Space Station recorder and `POST /api/telemetry` are gone. `GET`/`PATCH /preferences` no
   longer answer `telemetry_enabled`; one sent by an older client is ignored. The service logs a reminder to delete
   `WAVEFORM_TELEMETRY`, `WAVEFORM_TELEMETRY_KEY`, `SPACE_STATION_HOME` or `SPACE_STATION_URL` while they are still
   set. No migration: the unused `telemetry_enabled` column stays.
@@ -131,7 +131,7 @@ and clients and CLIs 0.6 keep working.
 
 ## 0.6.0: Silicon Accounts and Silicon Apps
 
-Breaking for every consumer. The service, client and CLI are 0.6.0; the API path stays `/api/v1` with contract 2.0.0.
+Breaking for every consumer. The service, client and CLI are 0.6.0; the API path stays `/api` with contract 2.0.0.
 
 - **Sign-in.** Silicon Accounts is the only identity. Carbons sign in to the CLI with `waveform login` (device flow)
   and to the website with the hosted sign-in pages; Silicons hand over a short-lived token

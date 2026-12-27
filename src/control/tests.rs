@@ -356,7 +356,7 @@ pub(super) async fn briefcase_accepts_uploads(briefcase: &MockServer) {
     let status = move |state: &str, operation: &Value| json!({"operation_id":operation,"upload_id":upload_id,"state":state,"expires_at":"2099-01-01T00:00:00Z","published_entry_id": if state == "committed" { Some(entry_id) } else { None }});
     let reserved = last.clone();
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/uploads/reserve"))
+        .and(path("/api/obo/uploads/reserve"))
         .respond_with(move |request: &wiremock::Request| {
             let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
             let mut answer = status("reserved", &body["operation_id"]);
@@ -370,7 +370,7 @@ pub(super) async fn briefcase_accepts_uploads(briefcase: &MockServer) {
         .await;
     let staged = last.clone();
     Mock::given(method("PUT"))
-        .and(path(format!("/api/v1/obo/uploads/{upload_id}/content")))
+        .and(path(format!("/api/obo/uploads/{upload_id}/content")))
         .respond_with(move |_request: &wiremock::Request| {
             let operation = staged
                 .lock()
@@ -380,7 +380,7 @@ pub(super) async fn briefcase_accepts_uploads(briefcase: &MockServer) {
         .mount(briefcase)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/uploads/commit"))
+        .and(path("/api/obo/uploads/commit"))
         .respond_with(move |request: &wiremock::Request| {
             let body: Value = serde_json::from_slice(&request.body).unwrap_or(Value::Null);
             ResponseTemplate::new(200).set_body_json(status("committed", &body["operation_id"]))
@@ -388,7 +388,7 @@ pub(super) async fn briefcase_accepts_uploads(briefcase: &MockServer) {
         .mount(briefcase)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/files/read"))
+        .and(path("/api/obo/files/read"))
         .respond_with(
             ResponseTemplate::new(206)
                 .insert_header("content-type", "audio/mpeg")
@@ -398,7 +398,7 @@ pub(super) async fn briefcase_accepts_uploads(briefcase: &MockServer) {
         .await;
     let listed = last;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path":"apps/waveform"})))
         .respond_with(move |_request: &wiremock::Request| {
             let name = listed.lock().map_or_default(|last| last["name"].as_str().unwrap_or_default().to_owned());
@@ -413,13 +413,13 @@ pub(super) async fn briefcase_serves_source(briefcase: &MockServer) -> String {
     let entry_id = Uuid::new_v4();
     let url = format!("{}/zQo/apps/waveform/voice.mp3", briefcase.uri());
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path":"apps/waveform"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items":[{"id":entry_id,"type":"file","name":"voice.mp3","path":"apps/waveform/voice.mp3","permanent_url":url}],"next_cursor":null})))
         .mount(briefcase)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/files/read"))
+        .and(path("/api/obo/files/read"))
         .respond_with(
             ResponseTemplate::new(200)
                 .insert_header("content-type", "audio/mpeg")
@@ -433,7 +433,7 @@ pub(super) async fn briefcase_serves_source(briefcase: &MockServer) -> String {
 #[tokio::test]
 async fn discovery_is_public_and_retired_routes_say_what_replaced_them() -> TestResult {
     let harness = Harness::without_database("").await?;
-    let (status, body) = send(&harness.control, "GET", "/api/v1/accounts", &[], None).await?;
+    let (status, body) = send(&harness.control, "GET", "/api/accounts", &[], None).await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["app_id"], "waveform");
     assert_eq!(body["accounts_url"], harness.accounts.issuer());
@@ -442,11 +442,11 @@ async fn discovery_is_public_and_retired_routes_say_what_replaced_them() -> Test
         json!(["waveform.tts", "waveform.stt"])
     );
     for (verb, route) in [
-        ("GET", "/api/v1/iam"),
-        ("POST", "/api/v1/auth/login"),
-        ("POST", "/api/v1/auth/refresh"),
-        ("POST", "/api/v1/auth/logout"),
-        ("GET", "/api/v1/testing-environment"),
+        ("GET", "/api/iam"),
+        ("POST", "/api/auth/login"),
+        ("POST", "/api/auth/refresh"),
+        ("POST", "/api/auth/logout"),
+        ("GET", "/api/testing-environment"),
         ("POST", "/webhooks/"),
         ("POST", "/webhook/"),
     ] {
@@ -468,7 +468,7 @@ async fn discovery_is_public_and_retired_routes_say_what_replaced_them() -> Test
             .await
             .ok_or("requests")?
             .iter()
-            .all(|request| request.url.path() != "/v1/proofs/verify")
+            .all(|request| request.url.path() != "/proofs/verify")
     );
     Ok(())
 }
@@ -518,7 +518,7 @@ async fn credentials_are_refused_with_exact_reasons_before_any_data_access() -> 
             "invalid_token",
         ),
     ] {
-        let (got, body) = send(&harness.control, "GET", "/api/v1/me", &headers, None).await?;
+        let (got, body) = send(&harness.control, "GET", "/api/me", &headers, None).await?;
         assert_eq!(got, status, "{reason}");
         assert_eq!(body["error"]["reason"], reason);
         assert!(body["error"]["hint"].is_string(), "{reason}");
@@ -531,7 +531,7 @@ async fn credentials_are_refused_with_exact_reasons_before_any_data_access() -> 
     let (status, body) = send(
         &harness.control,
         "GET",
-        "/api/v1/preferences",
+        "/api/preferences",
         &[("authorization", "Proof sap_for-settings")],
         None,
     )
@@ -550,7 +550,7 @@ pub(super) async fn sign_in(
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &bearer(&token))],
         None,
     )
@@ -623,7 +623,7 @@ async fn accounts_are_keyed_by_their_exact_uuid_and_silicons_learn_their_custodi
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/silicons",
+        "/api/silicons",
         &[("authorization", &bearer(&harness.token(ADA)))],
         None,
     )
@@ -684,7 +684,7 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
     let (status, body) = send(
         &harness.app,
         "PATCH",
-        "/api/v1/preferences?account=si:scout",
+        "/api/preferences?account=si:scout",
         &[("authorization", &ada)],
         Some(json!({"voice_profile":"puck","tts_order":["openai"]})),
     )
@@ -694,7 +694,7 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
     let (status, _) = send(
         &harness.app,
         "PUT",
-        "/api/v1/provider-keys/openai?account=K1E",
+        "/api/provider-keys/openai?account=K1E",
         &[("authorization", &ada)],
         Some(json!({"api_key":"sk-custodian-pays"})),
     )
@@ -704,7 +704,7 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
     let (_, preferences) = send(
         &harness.app,
         "GET",
-        "/api/v1/preferences",
+        "/api/preferences",
         &[("authorization", &scout)],
         None,
     )
@@ -720,7 +720,7 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
     let (status, updated) = send(
         &harness.app,
         "PATCH",
-        "/api/v1/preferences",
+        "/api/preferences",
         &[("authorization", &scout)],
         Some(json!({"telemetry_enabled": false})),
     )
@@ -731,7 +731,7 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
     let (status, _) = send(
         &harness.app,
         "POST",
-        "/api/v1/telemetry",
+        "/api/telemetry",
         &[("authorization", &scout)],
         Some(json!({"event": "page_view"})),
     )
@@ -740,7 +740,7 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
     let (_, keys) = send(
         &harness.app,
         "GET",
-        "/api/v1/provider-keys",
+        "/api/provider-keys",
         &[("authorization", &scout)],
         None,
     )
@@ -750,11 +750,11 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
 
     // Bob is not Scout's custodian; Scout cannot manage its custodian; unknown ids are named.
     for (caller, route) in [
-        (&bob, "/api/v1/preferences?account=si:scout"),
-        (&bob, "/api/v1/jobs?account=K1E"),
-        (&bob, "/api/v1/provider-keys?account=si:scout"),
-        (&scout, "/api/v1/preferences?account=c:ada"),
-        (&scout, "/api/v1/jobs?account=si:rover"),
+        (&bob, "/api/preferences?account=si:scout"),
+        (&bob, "/api/jobs?account=K1E"),
+        (&bob, "/api/provider-keys?account=si:scout"),
+        (&scout, "/api/preferences?account=c:ada"),
+        (&scout, "/api/jobs?account=si:rover"),
     ] {
         let (status, body) = send(
             &harness.app,
@@ -768,7 +768,7 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
         assert_eq!(body["error"]["code"], "not_custodian");
     }
     Mock::given(method("GET"))
-        .and(path("/v1/accounts/by-id/si:nobody"))
+        .and(path("/accounts/by-id/si:nobody"))
         .respond_with(
             ResponseTemplate::new(404)
                 .set_body_json(json!({"error":{"code":"account_not_found","message":"no"}})),
@@ -778,7 +778,7 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/jobs?account=si:nobody",
+        "/api/jobs?account=si:nobody",
         &[("authorization", &ada)],
         None,
     )
@@ -804,9 +804,9 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
         .execute(&harness.pool).await?;
     for caller in [&scout, &ada] {
         let route = if caller == &ada {
-            "/api/v1/jobs?account=si:scout"
+            "/api/jobs?account=si:scout"
         } else {
-            "/api/v1/jobs"
+            "/api/jobs"
         };
         let (status, body) = send(
             &harness.app,
@@ -829,7 +829,7 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
     let (status, _) = send(
         &harness.app,
         "GET",
-        &format!("/api/v1/jobs/{job}"),
+        &format!("/api/jobs/{job}"),
         &[("authorization", &bob)],
         None,
     )
@@ -838,7 +838,7 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
     let (status, body) = send(
         &harness.app,
         "GET",
-        &format!("/api/v1/jobs/{job}?account=si:scout"),
+        &format!("/api/jobs/{job}?account=si:scout"),
         &[("authorization", &ada)],
         None,
     )
@@ -864,7 +864,7 @@ async fn a_custodian_manages_its_silicons_settings_keys_and_history_and_nobody_e
     let (status, body) = send(
         &harness.app,
         "DELETE",
-        "/api/v1/provider-keys/openai?account=si:scout",
+        "/api/provider-keys/openai?account=si:scout",
         &[("authorization", &fresh)],
         None,
     )
@@ -963,7 +963,7 @@ async fn webhooks_are_verified_deduplicated_and_applied() -> TestResult {
     let (_, me) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &bearer(&harness.token(ADA)))],
         None,
     )
@@ -997,7 +997,7 @@ async fn webhooks_are_verified_deduplicated_and_applied() -> TestResult {
     let updated = |version: i64, name: &str| {
         event(
             "account.updated",
-            json!({"uuid":"zQo","membership_id":"waveform:zQo","changed":["display_name"],"account":{"uuid":"zQo","membership_id":"waveform:zQo","kind":"carbon","id":"c:ada-lovelace","display_name":name,"pfp_url":"https://accounts.example.test/v1/photos/1","version":version}}),
+            json!({"uuid":"zQo","membership_id":"waveform:zQo","changed":["display_name"],"account":{"uuid":"zQo","membership_id":"waveform:zQo","kind":"carbon","id":"c:ada-lovelace","display_name":name,"pfp_url":"https://accounts.example.test/photos/1","version":version}}),
         )
     };
     assert_eq!(
@@ -1026,7 +1026,7 @@ async fn webhooks_are_verified_deduplicated_and_applied() -> TestResult {
     let (status, _) = send(
         &harness.app,
         "GET",
-        "/api/v1/jobs?account=K1E",
+        "/api/jobs?account=K1E",
         &[("authorization", &bearer(&harness.token(BOB)))],
         None,
     )
@@ -1039,7 +1039,7 @@ async fn webhooks_are_verified_deduplicated_and_applied() -> TestResult {
     let (status, _) = send(
         &harness.app,
         "GET",
-        "/api/v1/jobs?account=K1E",
+        "/api/jobs?account=K1E",
         &[("authorization", &bearer(&harness.token(ADA)))],
         None,
     )
@@ -1059,7 +1059,7 @@ async fn webhooks_are_verified_deduplicated_and_applied() -> TestResult {
     let (status, _) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &bearer(&old_token))],
         None,
     )
@@ -1078,7 +1078,7 @@ async fn webhooks_are_verified_deduplicated_and_applied() -> TestResult {
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &bearer(&old_token))],
         None,
     )
@@ -1089,7 +1089,7 @@ async fn webhooks_are_verified_deduplicated_and_applied() -> TestResult {
     let (status, _) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &bearer(&harness.token(BOB)))],
         None,
     )
@@ -1112,14 +1112,14 @@ async fn an_ended_sign_in_is_refused_even_when_no_message_says_so() -> TestResul
     let (laptop, phone) = (harness.token(BOB), harness.token(BOB));
     harness.accounts.sign_in_ended(&laptop).await;
     for route in [
-        "/api/v1/me",
-        "/api/v1/jobs",
-        "/api/v1/silicons",
-        "/api/v1/preferences",
-        "/api/v1/provider-keys",
-        "/api/v1/storage-authorizations",
-        "/api/v1/voice-profiles",
-        "/api/v1/audio/01890f3e-0000-7000-8000-000000000000",
+        "/api/me",
+        "/api/jobs",
+        "/api/silicons",
+        "/api/preferences",
+        "/api/provider-keys",
+        "/api/storage-authorizations",
+        "/api/voice-profiles",
+        "/api/audio/01890f3e-0000-7000-8000-000000000000",
     ] {
         let ended = bearer(&laptop);
         let headers = [("authorization", ended.as_str())];
@@ -1130,7 +1130,7 @@ async fn an_ended_sign_in_is_refused_even_when_no_message_says_so() -> TestResul
     let (status, _) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &bearer(&phone))],
         None,
     )
@@ -1144,7 +1144,7 @@ async fn an_ended_sign_in_is_refused_even_when_no_message_says_so() -> TestResul
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &bearer(&expired))],
         None,
     )
@@ -1161,7 +1161,7 @@ async fn an_ended_sign_in_is_refused_even_when_no_message_says_so() -> TestResul
 async fn reading_goes_on_while_silicon_accounts_does_not_answer() -> TestResult {
     let harness = Harness::new("").await?;
     Mock::given(method("POST"))
-        .and(path("/v1/oauth/introspect"))
+        .and(path("/oauth/introspect"))
         .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(30)))
         .mount(&harness.accounts.server)
         .await;
@@ -1170,7 +1170,7 @@ async fn reading_goes_on_while_silicon_accounts_does_not_answer() -> TestResult 
         let (status, _) = send(
             &harness.app,
             "GET",
-            "/api/v1/me",
+            "/api/me",
             &[("authorization", &bearer(&harness.token(BOB)))],
             None,
         )
@@ -1204,7 +1204,7 @@ async fn briefcase_access_is_approved_by_the_account_and_ended_by_events() -> Te
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/storage-authorizations",
+        "/api/storage-authorizations",
         &[("authorization", &scout)],
         None,
     )
@@ -1214,7 +1214,7 @@ async fn briefcase_access_is_approved_by_the_account_and_ended_by_events() -> Te
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/storage-authorizations",
+        "/api/storage-authorizations",
         &[("authorization", &scout)],
         None,
     )
@@ -1243,7 +1243,7 @@ async fn briefcase_access_is_approved_by_the_account_and_ended_by_events() -> Te
         .ok_or("requests")?;
     let issue = issued
         .iter()
-        .find(|request| request.url.path() == "/v1/proofs/user-verification")
+        .find(|request| request.url.path() == "/proofs/user-verification")
         .ok_or("issue")?;
     let issue_body: Value = serde_json::from_slice(&issue.body)?;
     assert_eq!(issue_body["receiving_app"], "briefcase");
@@ -1262,7 +1262,7 @@ async fn briefcase_access_is_approved_by_the_account_and_ended_by_events() -> Te
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/storage-authorizations?account=si:scout",
+        "/api/storage-authorizations?account=si:scout",
         &[("authorization", &ada)],
         None,
     )
@@ -1272,7 +1272,7 @@ async fn briefcase_access_is_approved_by_the_account_and_ended_by_events() -> Te
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/storage-authorizations?account=si:scout",
+        "/api/storage-authorizations?account=si:scout",
         &[("authorization", &ada)],
         None,
     )
@@ -1282,7 +1282,7 @@ async fn briefcase_access_is_approved_by_the_account_and_ended_by_events() -> Te
     let (status, body) = send(
         &harness.app,
         "DELETE",
-        "/api/v1/storage-authorizations?account=si:scout",
+        "/api/storage-authorizations?account=si:scout",
         &[("authorization", &ada)],
         None,
     )
@@ -1295,7 +1295,7 @@ async fn briefcase_access_is_approved_by_the_account_and_ended_by_events() -> Te
     let (status, _) = send(
         &harness.app,
         "POST",
-        "/api/v1/storage-authorizations",
+        "/api/storage-authorizations",
         &[("authorization", &scout)],
         None,
     )
@@ -1313,7 +1313,7 @@ async fn briefcase_access_is_approved_by_the_account_and_ended_by_events() -> Te
     let (_, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/storage-authorizations?account=K1E",
+        "/api/storage-authorizations?account=K1E",
         &[("authorization", &ada)],
         None,
     )
@@ -1323,7 +1323,7 @@ async fn briefcase_access_is_approved_by_the_account_and_ended_by_events() -> Te
     let (status, _) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &scout)],
         None,
     )
@@ -1349,7 +1349,7 @@ async fn account_deletion_purges_the_accounts_data_and_keeps_a_tombstone() -> Te
     send(
         &harness.app,
         "PATCH",
-        "/api/v1/preferences",
+        "/api/preferences",
         &[("authorization", &ada)],
         Some(json!({"voice_profile":"puck"})),
     )
@@ -1357,7 +1357,7 @@ async fn account_deletion_purges_the_accounts_data_and_keeps_a_tombstone() -> Te
     send(
         &harness.app,
         "PUT",
-        "/api/v1/provider-keys/gemini",
+        "/api/provider-keys/gemini",
         &[("authorization", &ada)],
         Some(json!({"api_key":"AIza-ada"})),
     )
@@ -1365,7 +1365,7 @@ async fn account_deletion_purges_the_accounts_data_and_keeps_a_tombstone() -> Te
     send(
         &harness.app,
         "PUT",
-        "/api/v1/provider-keys/gemini",
+        "/api/provider-keys/gemini",
         &[("authorization", &bearer(&harness.token(BOB)))],
         Some(json!({"api_key":"AIza-bob"})),
     )
@@ -1373,7 +1373,7 @@ async fn account_deletion_purges_the_accounts_data_and_keeps_a_tombstone() -> Te
     send(
         &harness.app,
         "PATCH",
-        "/api/v1/preferences",
+        "/api/preferences",
         &[("authorization", &bearer(&harness.token(BOB)))],
         Some(json!({"voice_profile":"kore"})),
     )
@@ -1433,7 +1433,7 @@ async fn account_deletion_purges_the_accounts_data_and_keeps_a_tombstone() -> Te
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &bearer(&harness.token(ADA)))],
         None,
     )
@@ -1455,7 +1455,7 @@ async fn speech_runs_for_accounts_and_for_apps_with_proofs() -> TestResult {
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/tts",
+        "/api/tts",
         &[
             ("authorization", &ada),
             ("idempotency-key", "tts-direct-0001"),
@@ -1492,7 +1492,7 @@ async fn speech_runs_for_accounts_and_for_apps_with_proofs() -> TestResult {
     let (status, replay) = send(
         &harness.app,
         "POST",
-        "/api/v1/tts",
+        "/api/tts",
         &[
             ("authorization", &ada),
             ("idempotency-key", "tts-direct-0001"),
@@ -1511,7 +1511,7 @@ async fn speech_runs_for_accounts_and_for_apps_with_proofs() -> TestResult {
     let (status, held) = send(
         &harness.app,
         "POST",
-        "/api/v1/tts",
+        "/api/tts",
         &[
             ("authorization", "Proof sap_interface-tts"),
             ("idempotency-key", "tts-proof-0001"),
@@ -1559,7 +1559,7 @@ async fn speech_runs_for_accounts_and_for_apps_with_proofs() -> TestResult {
     let (_, jobs) = send(
         &harness.app,
         "GET",
-        "/api/v1/jobs?operation=tts",
+        "/api/jobs?operation=tts",
         &[("authorization", &ada)],
         None,
     )
@@ -1582,7 +1582,7 @@ async fn speech_runs_for_accounts_and_for_apps_with_proofs() -> TestResult {
         ("sap_wrong-kind", "waveform", "app_verification"),
     ] {
         Mock::given(method("POST"))
-            .and(path("/v1/proofs/verify"))
+            .and(path("/proofs/verify"))
             .and(wiremock::matchers::body_partial_json(
                 json!({"proof_token":token}),
             ))
@@ -1626,7 +1626,7 @@ async fn speech_runs_for_accounts_and_for_apps_with_proofs() -> TestResult {
         let (got, body) = send(
             &harness.app,
             "POST",
-            "/api/v1/tts",
+            "/api/tts",
             &[
                 ("authorization", proof),
                 ("idempotency-key", "tts-proof-refused"),
@@ -1641,14 +1641,14 @@ async fn speech_runs_for_accounts_and_for_apps_with_proofs() -> TestResult {
     // Briefcase down: a direct request still completes, held with the reason.
     harness.briefcase.reset().await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/uploads/reserve"))
+        .and(path("/api/obo/uploads/reserve"))
         .respond_with(ResponseTemplate::new(503))
         .mount(&harness.briefcase)
         .await;
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/tts",
+        "/api/tts",
         &[
             ("authorization", &ada),
             ("idempotency-key", "tts-direct-0002"),
@@ -1670,7 +1670,7 @@ async fn speech_runs_for_accounts_and_for_apps_with_proofs() -> TestResult {
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/stt",
+        "/api/stt",
         &[
             ("authorization", &ada),
             ("idempotency-key", "stt-direct-0001"),
@@ -1683,7 +1683,7 @@ async fn speech_runs_for_accounts_and_for_apps_with_proofs() -> TestResult {
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/stt",
+        "/api/stt",
         &[
             ("authorization", "Proof sap_from-dm"),
             ("idempotency-key", "stt-proof-0001"),
@@ -1700,7 +1700,7 @@ async fn speech_runs_for_accounts_and_for_apps_with_proofs() -> TestResult {
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/stt",
+        "/api/stt",
         &[
             ("authorization", "Proof sap_for-scout"),
             ("idempotency-key", "stt-proof-0002"),
@@ -1728,7 +1728,7 @@ async fn voice_catalog_and_the_stt_folder_follow_the_credential() -> TestResult 
     let (status, voices) = send(
         &harness.app,
         "GET",
-        "/api/v1/voice-profiles",
+        "/api/voice-profiles",
         &[("authorization", &ada)],
         None,
     )
@@ -1748,7 +1748,7 @@ async fn voice_catalog_and_the_stt_folder_follow_the_credential() -> TestResult 
     let (status, refused) = send(
         &harness.app,
         "GET",
-        "/api/v1/voice-profiles",
+        "/api/voice-profiles",
         &[("authorization", "Proof sap_interface-stt")],
         None,
     )
@@ -1759,7 +1759,7 @@ async fn voice_catalog_and_the_stt_folder_follow_the_credential() -> TestResult 
     // Ada's own token: Waveform gets Briefcase access and returns her folder.
     let folder_id = Uuid::new_v4();
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .and(body_partial_json(json!({"path":"apps"})))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"items":[
             {"id":Uuid::new_v4(),"type":"folder","name":"other","path":"apps/other","origin_app_id":"other"},
@@ -1768,7 +1768,7 @@ async fn voice_catalog_and_the_stt_folder_follow_the_credential() -> TestResult 
         .mount(&harness.briefcase)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/entries/list"))
+        .and(path("/api/obo/entries/list"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(json!({"items":[],"next_cursor":null})),
         )
@@ -1777,7 +1777,7 @@ async fn voice_catalog_and_the_stt_folder_follow_the_credential() -> TestResult 
     let (status, target) = send(
         &harness.app,
         "POST",
-        "/api/v1/stt/source-target",
+        "/api/stt/source-target",
         &[("authorization", &ada)],
         Some(json!({})),
     )
@@ -1805,7 +1805,7 @@ async fn voice_catalog_and_the_stt_folder_follow_the_credential() -> TestResult 
     let (status, refused) = send(
         &harness.app,
         "POST",
-        "/api/v1/stt/source-target",
+        "/api/stt/source-target",
         &[("authorization", "Proof sap_interface-stt")],
         Some(json!({})),
     )
@@ -1820,7 +1820,7 @@ async fn voice_catalog_and_the_stt_folder_follow_the_credential() -> TestResult 
 async fn contract_negotiation_and_operator_deprecation_are_durable() -> TestResult {
     let harness = Harness::new("").await?;
     let (status, body, headers) =
-        send_raw(&harness.app, "GET", "/api/v1/accounts", &[], None).await?;
+        send_raw(&harness.app, "GET", "/api/accounts", &[], None).await?;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     assert_eq!(headers["x-waveform-api-version"], "v1");
     assert_eq!(headers["x-waveform-contract-version"], "2.0.0");
@@ -1836,15 +1836,15 @@ async fn contract_negotiation_and_operator_deprecation_are_durable() -> TestResu
     };
     let noted = last_request().await?;
     assert!(noted.is_some());
-    send(&harness.app, "GET", "/api/v1/accounts", &[], None).await?;
+    send(&harness.app, "GET", "/api/accounts", &[], None).await?;
     assert_eq!(last_request().await?, noted);
     sqlx::query("UPDATE waveform_api_contracts SET last_request_at=now()-interval '61 seconds' WHERE version='v1'").execute(&harness.pool).await?;
-    send(&harness.app, "GET", "/api/v1/accounts", &[], None).await?;
+    send(&harness.app, "GET", "/api/accounts", &[], None).await?;
     assert!(last_request().await? > noted);
     for (route, header, value) in [
         ("/api/v2/accounts", "x-waveform-api-version", "v2"),
-        ("/api/v1/accounts", "x-waveform-api-version", "v2"),
-        ("/api/v1/accounts", "x-waveform-protocol-version", "2"),
+        ("/api/accounts", "x-waveform-api-version", "v2"),
+        ("/api/accounts", "x-waveform-protocol-version", "2"),
     ] {
         let (status, _) = send(&harness.app, "GET", route, &[(header, value)], None).await?;
         assert_eq!(
@@ -1872,12 +1872,12 @@ async fn contract_negotiation_and_operator_deprecation_are_durable() -> TestResu
         0,
         "recent traffic keeps v1"
     );
-    let (status, _, headers) = send_raw(&harness.app, "GET", "/api/v1/accounts", &[], None).await?;
+    let (status, _, headers) = send_raw(&harness.app, "GET", "/api/accounts", &[], None).await?;
     assert_eq!(status, StatusCode::OK);
     assert!(headers.contains_key("deprecation"));
     sqlx::query("UPDATE waveform_api_contracts SET last_request_at=now()-interval '7 days' WHERE version='v1'").execute(&harness.pool).await?;
     assert_eq!(harness.state.sunset_contracts().await?, 1);
-    let (status, body) = send(&harness.app, "GET", "/api/v1/accounts", &[], None).await?;
+    let (status, body) = send(&harness.app, "GET", "/api/accounts", &[], None).await?;
     assert_eq!(status, StatusCode::GONE);
     assert_eq!(body["error"]["code"], "api_version_sunset");
     let (status, _) = send(&harness.app, "GET", "/api/contracts", &[], None).await?;
@@ -2130,7 +2130,7 @@ async fn iam_era_data_upgrades_and_links_to_accounts_without_loss() -> TestResul
     let (status, jobs) = send(
         &harness.app,
         "GET",
-        "/api/v1/jobs",
+        "/api/jobs",
         &[("authorization", &ada_bearer)],
         None,
     )
@@ -2140,7 +2140,7 @@ async fn iam_era_data_upgrades_and_links_to_accounts_without_loss() -> TestResul
     let (_, preferences) = send(
         &harness.app,
         "GET",
-        "/api/v1/preferences",
+        "/api/preferences",
         &[("authorization", &ada_bearer)],
         None,
     )
@@ -2226,7 +2226,7 @@ async fn issues_numbered_proofs(accounts: &TestAccounts) -> Arc<std::sync::Mutex
     let keys = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let seen = keys.clone();
     Mock::given(method("POST"))
-        .and(path("/v1/proofs/user-verification"))
+        .and(path("/proofs/user-verification"))
         .respond_with(move |request: &wiremock::Request| {
             let key = request
                 .headers
@@ -2253,7 +2253,7 @@ async fn issues_numbered_proofs(accounts: &TestAccounts) -> Arc<std::sync::Mutex
         .mount(&accounts.server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/v1/proofs/revoke"))
+        .and(path("/proofs/revoke"))
         .respond_with(ResponseTemplate::new(204))
         .mount(&accounts.server)
         .await;
@@ -2268,7 +2268,7 @@ async fn speak(
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/tts",
+        "/api/tts",
         &[("authorization", authorization), ("idempotency-key", key)],
         Some(json!({"text": "Hello from the storage tests."})),
     )
@@ -2284,7 +2284,7 @@ async fn briefcase_access(
     let (status, body) = send(
         &harness.app,
         "GET",
-        "/api/v1/storage-authorizations",
+        "/api/storage-authorizations",
         &[("authorization", authorization)],
         None,
     )
@@ -2317,7 +2317,7 @@ async fn revoked_briefcase_access_stays_revoked_until_approved_and_approval_gets
     let (status, body) = send(
         &harness.app,
         "DELETE",
-        "/api/v1/storage-authorizations",
+        "/api/storage-authorizations",
         &[("authorization", &ada)],
         None,
     )
@@ -2337,7 +2337,7 @@ async fn revoked_briefcase_access_stays_revoked_until_approved_and_approval_gets
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/storage-authorizations",
+        "/api/storage-authorizations",
         &[("authorization", &ada)],
         None,
     )
@@ -2412,7 +2412,7 @@ async fn uuid_backfill_rejects_old_subject_and_requires_storage_reauthorization(
     let (status, _) = send(
         &harness.app,
         "GET",
-        "/api/v1/me",
+        "/api/me",
         &[("authorization", &old)],
         None,
     )
@@ -2465,7 +2465,7 @@ async fn uuid_backfill_rejects_old_subject_and_requires_storage_reauthorization(
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/storage-authorizations",
+        "/api/storage-authorizations",
         &[("authorization", &fresh)],
         None,
     )
@@ -2489,7 +2489,7 @@ async fn a_proof_briefcase_refuses_is_replaced_when_it_ended_but_an_account_revo
     let reason = Arc::new(std::sync::Mutex::new("sign_in_revoked".to_owned()));
     let answer = reason.clone();
     Mock::given(method("POST"))
-        .and(path("/v1/proofs/refresh"))
+        .and(path("/proofs/refresh"))
         .respond_with(move |_request: &wiremock::Request| {
             let reason = answer.lock().map_or_default(|reason| reason.clone());
             ResponseTemplate::new(410).set_body_json(json!({"error":{"code":"proof_revoked",
@@ -2499,7 +2499,7 @@ async fn a_proof_briefcase_refuses_is_replaced_when_it_ended_but_an_account_revo
         .await;
     // Briefcase refuses proof-1: it ended with the sign-in it was issued under.
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/uploads/reserve"))
+        .and(path("/api/obo/uploads/reserve"))
         .and(header("authorization", "Proof sap_briefcase-1"))
         .respond_with(
             ResponseTemplate::new(401).set_body_json(json!({"error":{"code":"proof_invalid"}})),
@@ -2526,7 +2526,7 @@ async fn a_proof_briefcase_refuses_is_replaced_when_it_ended_but_an_account_revo
         "revoked_by_account".clone_into(&mut reason);
     }
     Mock::given(method("POST"))
-        .and(path("/api/v1/obo/uploads/reserve"))
+        .and(path("/api/obo/uploads/reserve"))
         .and(header("authorization", "Proof sap_briefcase-2"))
         .respond_with(
             ResponseTemplate::new(401).set_body_json(json!({"error":{"code":"proof_invalid"}})),
@@ -2551,7 +2551,7 @@ async fn a_proof_briefcase_refuses_is_replaced_when_it_ended_but_an_account_revo
     let (status, body) = send(
         &harness.app,
         "POST",
-        "/api/v1/storage-authorizations",
+        "/api/storage-authorizations",
         &[("authorization", &ada)],
         None,
     )
@@ -2572,7 +2572,7 @@ async fn a_proof_briefcase_refuses_is_replaced_when_it_ended_but_an_account_revo
 async fn me_shows_the_accounts_profile_from_userinfo_once() -> TestResult {
     let harness = Harness::new("").await?;
     Mock::given(method("GET"))
-        .and(path("/v1/userinfo"))
+        .and(path("/userinfo"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"uuid":"zQo","membership_id":"waveform:zQo",
             "kind":"carbon","id":"c:ada","display_name":"Ada King","pfp_url":"https://accounts.example.test/pfp/zQo",
             "version":3,"sub":"zQo","name":"Ada King"})))
@@ -2584,7 +2584,7 @@ async fn me_shows_the_accounts_profile_from_userinfo_once() -> TestResult {
         let (status, body) = send(
             &harness.app,
             "GET",
-            "/api/v1/me",
+            "/api/me",
             &[("authorization", &ada)],
             None,
         )
@@ -2604,23 +2604,23 @@ async fn me_shows_the_accounts_profile_from_userinfo_once() -> TestResult {
 async fn speech_never_takes_an_account_selector() -> TestResult {
     let harness = Harness::new("").await?;
     let ada = bearer(&harness.token(ADA));
-    let audio = format!("/api/v1/audio/{}?account=si:scout", Uuid::new_v4());
+    let audio = format!("/api/audio/{}?account=si:scout", Uuid::new_v4());
     for (verb, route, body) in [
         (
             "POST",
-            "/api/v1/tts?account=si:scout",
+            "/api/tts?account=si:scout",
             Some(json!({"text": "Not as the Silicon."})),
         ),
         (
             "POST",
-            "/api/v1/stt?account=si:scout",
+            "/api/stt?account=si:scout",
             Some(
                 json!({"file_url": format!("{}/zQo/apps/waveform/a.mp3", harness.briefcase.uri())}),
             ),
         ),
         (
             "POST",
-            "/api/v1/stt/source-target?account=si:scout",
+            "/api/stt/source-target?account=si:scout",
             Some(json!({})),
         ),
         ("GET", audio.as_str(), None),

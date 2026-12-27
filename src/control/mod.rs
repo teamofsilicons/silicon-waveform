@@ -269,7 +269,7 @@ impl ControlState {
                 "account_lookup_limit",
                 "Naming this account needs a lookup at Silicon Accounts, and you reached the limit of 30 such lookups a minute.",
             )
-            .with_hint("Wait a minute and retry, or name a Silicon by the uuid `waveform silicons` (GET /api/v1/silicons) shows; a Silicon Waveform already knows needs no lookup.")
+            .with_hint("Wait a minute and retry, or name a Silicon by the uuid `waveform silicons` (GET /api/silicons) shows; a Silicon Waveform already knows needs no lookup.")
             .with_retry_after(60)),
         }
     }
@@ -307,39 +307,39 @@ impl Target {
 pub fn router(state: Arc<ControlState>) -> Router {
     Router::new()
         .route("/api/contracts", get(contracts::describe))
-        .route("/api/v1/contracts", get(contracts::describe))
-        .route("/api/v1/accounts", get(sessions::discovery))
-        .route("/api/v1/auth/me", get(sessions::me))
-        .route("/api/v1/me", get(sessions::me))
-        .route("/api/v1/silicons", get(sessions::silicons))
-        .route("/api/v1/reports", post(reporting::submit))
+        .route("/api/contracts", get(contracts::describe))
+        .route("/api/accounts", get(sessions::discovery))
+        .route("/api/auth/me", get(sessions::me))
+        .route("/api/me", get(sessions::me))
+        .route("/api/silicons", get(sessions::silicons))
+        .route("/api/reports", post(reporting::submit))
         .route(
-            "/api/v1/storage-authorizations",
+            "/api/storage-authorizations",
             post(storage::approve)
                 .get(storage::status)
                 .delete(storage::revoke),
         )
-        .route("/api/v1/stt/source-target", post(source_target::prepare))
-        .route("/api/v1/audio/{request_id}", get(audio::download))
-        .route("/api/v1/jobs", get(jobs::list))
-        .route("/api/v1/jobs/{job_id}", get(jobs::get))
+        .route("/api/stt/source-target", post(source_target::prepare))
+        .route("/api/audio/{request_id}", get(audio::download))
+        .route("/api/jobs", get(jobs::list))
+        .route("/api/jobs/{job_id}", get(jobs::get))
         .route(
-            "/api/v1/preferences",
+            "/api/preferences",
             get(accounts::preferences).patch(accounts::update_preferences),
         )
-        .route("/api/v1/voice-profiles", get(voices::list))
-        .route("/api/v1/provider-keys", get(accounts::provider_keys))
+        .route("/api/voice-profiles", get(voices::list))
+        .route("/api/provider-keys", get(accounts::provider_keys))
         .route(
-            "/api/v1/provider-keys/{provider}",
+            "/api/provider-keys/{provider}",
             axum::routing::put(accounts::put_provider_key).delete(accounts::delete_provider_key),
         )
         .route("/webhooks/accounts", post(webhooks::receive))
-        .route("/api/v1/iam", axum::routing::any(retired))
-        .route("/api/v1/auth/login", axum::routing::any(retired))
-        .route("/api/v1/auth/refresh", axum::routing::any(retired))
-        .route("/api/v1/auth/logout", axum::routing::any(retired))
-        .route("/api/v1/testing-environment", axum::routing::any(retired))
-        .route("/api/v1/testing-environments", axum::routing::any(retired))
+        .route("/api/iam", axum::routing::any(retired))
+        .route("/api/auth/login", axum::routing::any(retired))
+        .route("/api/auth/refresh", axum::routing::any(retired))
+        .route("/api/auth/logout", axum::routing::any(retired))
+        .route("/api/testing-environment", axum::routing::any(retired))
+        .route("/api/testing-environments", axum::routing::any(retired))
         .route("/webhooks/", axum::routing::any(retired))
         .route("/webhook/", axum::routing::any(retired))
         .with_state(state)
@@ -352,7 +352,7 @@ async fn retired() -> ControlError {
         "route_retired",
         "This route was removed when Waveform moved to Silicon Accounts.",
     )
-    .with_hint("CLIs sign in with Silicon Accounts directly (`waveform login`, or `waveform login --slt-stdin` for Silicons); apps acting for an account send Authorization: Proof sap_…; discovery is GET /api/v1/accounts.")
+    .with_hint("CLIs sign in with Silicon Accounts directly (`waveform login`, or `waveform login --slt-stdin` for Silicons); apps acting for an account send Authorization: Proof sap_…; discovery is GET /api/accounts.")
 }
 
 /// Control-route error: `{"error":{"code","message","hint"?}}`.

@@ -218,7 +218,7 @@ def accounts_request(content, method, path, body=None, idempotency_key=None):
 
 def test_webhook(content, stamp, seconds=120):
     """Ask Silicon Accounts to send Waveform's webhook a ping and wait until it reports the delivery."""
-    status, answer = accounts_request(content, "POST", f"/v1/apps/{upgrade.APP_ID}/webhook/test", {},
+    status, answer = accounts_request(content, "POST", f"/apps/{upgrade.APP_ID}/webhook/test", {},
                                       idempotency_key=f"waveform-accounts-cutover-{stamp}")
     if status != 202 or not answer.get("delivery_id"):
         error = answer.get("error")
@@ -226,7 +226,7 @@ def test_webhook(content, stamp, seconds=120):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         status, delivery = accounts_request(content, "GET",
-                                            f"/v1/apps/{upgrade.APP_ID}/webhook/deliveries/{answer['delivery_id']}")
+                                            f"/apps/{upgrade.APP_ID}/webhook/deliveries/{answer['delivery_id']}")
         if status == 200 and delivery.get("status") == "delivered":
             return "delivered"
         if status == 200 and delivery.get("status") == "failed":

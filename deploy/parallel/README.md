@@ -6,7 +6,7 @@
 
 The 2026-10-10 release creates an independent Accounts service. Existing IAM Silicons, credentials, workers and resources stay on the old `backend.waveform.teamofsilicons.com` service. No IAM principal is enrolled or adopted. New Accounts resources live only in the new store.
 
-- New public API: `https://api.waveform.teamofsilicons.com`.
+- New public API: `https://backend.waveform.teamofsilicons.com`.
 - API unit: `waveform-accounts`; configuration `/etc/waveform-accounts/runtime.env` (root0600), data `/var/lib/waveform-accounts`, releases `/opt/waveform-accounts/releases`.
 - Accounts runtime secret: `silicon-waveform/accounts-production/runtime`. The webhook secret must come from Accounts; a locally generated placeholder does not configure Accounts deliveries.
 - Daily backup: `waveform-accounts-backup.timer`, private manifests under `/var/backups/waveform-accounts`, SSE-encrypted S3 objects under `parallel-accounts-20261010/waveform/backups/` in the existing `silicon-hook-standalone-artifacts-lxpfsbc0jpuk` bucket.

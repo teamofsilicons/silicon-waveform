@@ -93,7 +93,7 @@ fn validate(headers: &HeaderMap, version: &str) -> Result<(), ControlError> {
         return Err(ControlError::new(
             StatusCode::NOT_ACCEPTABLE,
             "api_version_mismatch",
-            "X-Waveform-API-Version must match the version in the path (v1).",
+            "X-Waveform-API-Version must select the implemented contract (v1).",
         ));
     }
     if single_header(headers, "x-waveform-protocol-version")?.is_some_and(|v| v != "1") {
@@ -112,10 +112,19 @@ pub(crate) async fn negotiate(
     next: Next,
 ) -> Response {
     let path = request.uri().path();
-    if !path.starts_with("/api/v") {
+    if path == "/api/contracts" || !path.starts_with("/api/") {
         return next.run(request).await;
     }
-    let version = path.split('/').nth(2).unwrap_or("").to_owned();
+    // Contract versions remain an explicit wire header. URL paths no longer carry `/v1`.
+    if path
+        .strip_prefix("/api/")
+        .and_then(|rest| rest.split('/').next())
+        .and_then(|segment| segment.strip_prefix('v'))
+        .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|digit| digit.is_ascii_digit()))
+    {
+        return unsupported_version().into_response();
+    }
+    let version = "v1".to_owned();
     if let Err(error) = validate(request.headers(), &version) {
         return error.into_response();
     }

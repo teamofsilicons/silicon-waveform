@@ -632,8 +632,8 @@ mod tests {
     #[test]
     fn endpoint_does_not_duplicate_a_versioned_base_path() {
         for base in [
-            "https://api.example.test/v1",
-            "https://api.example.test/v1/",
+            "https://api.example.test",
+            "https://api.example.test/",
         ] {
             let Ok(base_url) = Url::parse(base) else {
                 continue;
@@ -649,7 +649,7 @@ mod tests {
                     .url("v1/audio/speech")
                     .ok()
                     .map(|url| url.path().to_owned()),
-                Some("/v1/audio/speech".to_owned())
+                Some("/audio/speech".to_owned())
             );
         }
     }

@@ -37,7 +37,7 @@ stub = load("dev_briefcase_stub")
 dev = load("dev_accounts")
 
 SCOPES = ["briefcase.uploads.reserve", "briefcase.uploads.commit", "briefcase.entries.list", "briefcase.files.read"]
-# Proof token -> what the fake Silicon Accounts answers to POST /v1/proofs/verify.
+# Proof token -> what the fake Silicon Accounts answers to POST /proofs/verify.
 PROOFS = {
     "sap_ada": {"valid": True, "proof_id": "p1", "kind": "user_verification", "issuing_app": {"app_id": "waveform"},
                 "receiving_app": {"app_id": "briefcase"}, "user": {"uuid": "zQo", "id": "c:ada"}, "scopes": SCOPES},
@@ -59,7 +59,7 @@ class FakeAccounts(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         expected = "Basic " + base64.b64encode(b"briefcase:sa_app_test").decode()
         answer = PROOFS.get(body["proof_token"], {"valid": False, "expires_at": None})
-        if self.path != "/v1/proofs/verify" or self.headers.get("authorization") != expected:
+        if self.path != "/proofs/verify" or self.headers.get("authorization") != expected:
             answer = {"valid": False, "expires_at": None}
         raw = json.dumps(answer).encode()
         self.send_response(200)
@@ -115,49 +115,49 @@ class BriefcaseStandIn(unittest.TestCase):
     def test_an_upload_lands_in_the_apps_folder_with_a_permanent_url_naming_the_owner(self):
         data = b"mp3-bytes"
         operation = str(uuid.uuid4())
-        reserved = as_json(call(self.base, "POST", "/api/v1/obo/uploads/reserve", {
+        reserved = as_json(call(self.base, "POST", "/api/obo/uploads/reserve", {
             "operation_id": operation, "parent_path": "", "name": "a b.mp3", "content_type": "audio/mpeg",
             "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}, self.proof()))
         self.assertEqual(reserved["state"], "reserved")
-        refused = call(self.base, "PUT", f"/api/v1/obo/uploads/{reserved['upload_id']}/content", raw=data,
+        refused = call(self.base, "PUT", f"/api/obo/uploads/{reserved['upload_id']}/content", raw=data,
                        headers={"x-briefcase-upload-capability": reserved["capability"], "authorization": "Proof sap_ada"})
         self.assertEqual(as_json(refused)["error"]["code"], "ambiguous_authentication")
-        staged = call(self.base, "PUT", f"/api/v1/obo/uploads/{reserved['upload_id']}/content", raw=data,
+        staged = call(self.base, "PUT", f"/api/obo/uploads/{reserved['upload_id']}/content", raw=data,
                       headers={"x-briefcase-upload-capability": reserved["capability"]})
         self.assertEqual(as_json(staged)["state"], "staged")
-        committed = as_json(call(self.base, "POST", "/api/v1/obo/uploads/commit",
+        committed = as_json(call(self.base, "POST", "/api/obo/uploads/commit",
                                  {"operation_id": operation, "upload_id": reserved["upload_id"]}, self.proof()))
         self.assertEqual(committed["state"], "committed")
-        listed = as_json(call(self.base, "POST", "/api/v1/obo/entries/list", {"path": "apps/waveform"}, self.proof()))
+        listed = as_json(call(self.base, "POST", "/api/obo/entries/list", {"path": "apps/waveform"}, self.proof()))
         entry = next(item for item in listed["items"] if item["id"] == committed["published_entry_id"])
         self.assertEqual(entry["permanent_url"], "https://files.example/c:ada/apps/waveform/a%20b.mp3")
         self.assertEqual((entry["origin_app_id"], entry["path"]), ("waveform", "apps/waveform/a b.mp3"))
-        folder = as_json(call(self.base, "POST", "/api/v1/obo/entries/list", {"limit": 1}, self.proof()))
+        folder = as_json(call(self.base, "POST", "/api/obo/entries/list", {"limit": 1}, self.proof()))
         self.assertTrue(folder["items"] and folder["items"][0]["parent_id"])
-        status, body, headers = call(self.base, "POST", "/api/v1/obo/files/read",
+        status, body, headers = call(self.base, "POST", "/api/obo/files/read",
                                      {"entry_id": entry["id"], "range": "bytes=0-0", "download": False}, self.proof())
         self.assertEqual((status, body, headers.get("content-range")), (206, b"m", f"bytes 0-0/{len(data)}"))
 
     def test_an_app_sees_only_its_own_folder(self):
         for body in ({"path": "apps"}, {"path": ""}, {"drive": "c:bob"}):
-            status = call(self.base, "POST", "/api/v1/obo/entries/list", body, self.proof())[0]
+            status = call(self.base, "POST", "/api/obo/entries/list", body, self.proof())[0]
             self.assertIn(status, (404, 422), body)
 
     def test_proofs_are_checked_like_briefcase_checks_them(self):
         cases = [("sap_unknown", 401, "proof_invalid"), ("sap_other_app", 401, "proof_invalid"),
                  ("sap_no_scope", 403, "proof_scope_missing"), ("sap_dm", 403, "proof_issuer_not_allowed")]
         for token, status, code in cases:
-            answer = call(self.base, "POST", "/api/v1/obo/entries/list", {}, self.proof(token))
+            answer = call(self.base, "POST", "/api/obo/entries/list", {}, self.proof(token))
             self.assertEqual((answer[0], as_json(answer)["error"]["code"]), (status, code), token)
-        bearer = call(self.base, "POST", "/api/v1/obo/entries/list", {}, {"authorization": "Bearer eyJ"})
+        bearer = call(self.base, "POST", "/api/obo/entries/list", {}, {"authorization": "Bearer eyJ"})
         self.assertEqual(as_json(bearer)["error"]["code"], "proof_required")
-        unknown = call(self.base, "POST", "/api/v1/obo/entries/list", {"surprise": 1}, self.proof())
+        unknown = call(self.base, "POST", "/api/obo/entries/list", {"surprise": 1}, self.proof())
         self.assertEqual(as_json(unknown)["error"]["code"], "invalid_json")
 
     def test_an_injected_failure_answers_once(self):
         call(self.base, "POST", "/_stub/fail", {"count": 1, "status": 503})
-        self.assertEqual(call(self.base, "POST", "/api/v1/obo/entries/list", {}, self.proof())[0], 503)
-        self.assertEqual(call(self.base, "POST", "/api/v1/obo/entries/list", {}, self.proof())[0], 200)
+        self.assertEqual(call(self.base, "POST", "/api/obo/entries/list", {}, self.proof())[0], 503)
+        self.assertEqual(call(self.base, "POST", "/api/obo/entries/list", {}, self.proof())[0], 200)
 
     def test_issuer_lists_name_known_scopes_only(self):
         with self.assertRaises(SystemExit):

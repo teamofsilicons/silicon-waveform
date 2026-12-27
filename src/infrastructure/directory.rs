@@ -53,7 +53,7 @@ const PROFILE_RECHECK: Duration = Duration::from_secs(600);
 const SELECTOR_LOOKUPS_PER_CALLER: u32 = 30;
 /// An id or uuid Silicon Accounts said no account has is answered from memory this long.
 const MISSING_TTL: Duration = Duration::from_secs(60);
-/// `GET /api/v1/silicons` confirms at most this many stale custodians at once.
+/// `GET /api/silicons` confirms at most this many stale custodians at once.
 const LIST_REFRESH_CONCURRENCY: usize = 8;
 /// In-memory throttles are pruned, then cleared, rather than grown past this size.
 const MEMORY_LIMIT: usize = 10_000;

@@ -1018,7 +1018,7 @@ async fn held_tts_replay_requires_the_audio_to_still_be_held() {
         expires_at: datetime!(2026-08-31 01:02:03 UTC),
     };
     let mut completed = replayed_tts_result(request_id(13));
-    completed.storage = held_at("https://earlier.waveform.test/api/v1/audio/x".to_owned());
+    completed.storage = held_at("https://earlier.waveform.test/api/audio/x".to_owned());
     let fixture = fixture(
         IdempotencyDecision::Replay(CompletedSpeechOperation::Tts(completed.clone())),
         provider_failures_for_tts(),
@@ -1033,7 +1033,7 @@ async fn held_tts_replay_requires_the_audio_to_still_be_held() {
         Ok(ServiceResponse::replayed(
             CompletedTtsOperation {
                 storage: held_at(format!(
-                    "https://backend.waveform.test/api/v1/audio/{}",
+                    "https://backend.waveform.test/api/audio/{}",
                     request_id(13)
                 )),
                 ..completed
@@ -1047,7 +1047,7 @@ async fn held_tts_replay_requires_the_audio_to_still_be_held() {
         IdempotencyDecision::Replay(CompletedSpeechOperation::Tts(CompletedTtsOperation {
             storage: AudioStorage::Held {
                 reason: HeldReason::BriefcaseUnavailable,
-                audio_url: Url::parse("https://backend.waveform.test/api/v1/audio/x")
+                audio_url: Url::parse("https://backend.waveform.test/api/audio/x")
                     .unwrap_or_else(|_| unreachable!()),
                 expires_at: datetime!(2026-08-31 01:02:03 UTC),
             },
@@ -1409,7 +1409,7 @@ async fn delegated_tts_is_held_and_never_asks_for_briefcase_access() {
     assert_eq!(
         audio_url.as_str(),
         format!(
-            "https://backend.waveform.test/api/v1/audio/{}",
+            "https://backend.waveform.test/api/audio/{}",
             request_id(52)
         )
     );
@@ -1629,7 +1629,7 @@ async fn personal_keys_reach_tts_and_stt_without_changing_shared_providers()
     };
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/v1/audio/speech"))
+        .and(path("/audio/speech"))
         .and(wiremock::matchers::header_exists("authorization"))
         .respond_with(
             ResponseTemplate::new(200)
@@ -1640,7 +1640,7 @@ async fn personal_keys_reach_tts_and_stt_without_changing_shared_providers()
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/v1/audio/transcriptions"))
+        .and(path("/audio/transcriptions"))
         .and(wiremock::matchers::header_exists("authorization"))
         .respond_with(ResponseTemplate::new(200).set_body_json(
             serde_json::json!({"text":"personal transcription","usage":{"seconds":1.0}}),

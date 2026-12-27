@@ -23,7 +23,7 @@ impl ControlState {
         .ok_or_else(|| {
             ControlError::bad_request(
                 "invalid_voice_profile",
-                format!("There is no voice profile {id}; GET /api/v1/voice-profiles lists them."),
+                format!("There is no voice profile {id}; GET /api/voice-profiles lists them."),
             )
         })?;
         parse_profile(value)

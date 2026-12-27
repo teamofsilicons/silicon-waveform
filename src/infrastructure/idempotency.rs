@@ -1214,7 +1214,7 @@ mod tests {
             storage: AudioStorage::Held {
                 reason: HeldReason::DelegatedCall,
                 audio_url: Url::parse(&format!(
-                    "https://backend.waveform.example.test/api/v1/audio/{request_id}"
+                    "https://backend.waveform.example.test/api/audio/{request_id}"
                 ))?,
                 expires_at: OffsetDateTime::from_unix_timestamp(1_900_000_000)?,
             },

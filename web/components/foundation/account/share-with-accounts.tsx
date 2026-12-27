@@ -3,12 +3,12 @@
 /**
  * Share with exact accounts: type a Carbon's c: id or a Silicon's si: id, press Enter (or a comma, or a space), and it
  * becomes a chip. The format is checked as you add it (lib/ids.ts, with the reason when it is wrong); the app's service
- * then looks the id up (`resolve`, usually GET /v1/accounts/resolve?id=…) and the chip shows the account's photo and
+ * then looks the id up (`resolve`, usually GET /accounts/resolve?id=…) and the chip shows the account's photo and
  * display name when the service returns them, or why it could not be found. Every app needs this now that nothing is
  * shared with a group: sharing names accounts, the service stores their uuids and shows their current ids.
  *
  *   <ShareWithAccounts label="Share with" ids={ids} onIdsChange={setIds} known={item.shares}
- *     resolve={(id, signal) => api.get(`/v1/accounts/resolve`, { query: { id }, signal })} selfId={account.id} />
+ *     resolve={(id, signal) => api.get(`/accounts/resolve`, { query: { id }, signal })} selfId={account.id} />
  *
  * The control holds ids; save them with the page's own action (PUT …/shares). A 422 from the service names the ids it
  * refused (`errors`, from ApiError.fields), and their chips say why.

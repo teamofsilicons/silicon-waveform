@@ -264,14 +264,14 @@ mod tests {
             send(
                 &harness.app,
                 "POST",
-                "/api/v1/reports",
+                "/api/reports",
                 &headers,
                 Some(payload.clone())
             ),
             send(
                 &harness.app,
                 "POST",
-                "/api/v1/reports",
+                "/api/reports",
                 &headers,
                 Some(payload.clone())
             )
@@ -285,7 +285,7 @@ mod tests {
             send(
                 &harness.app,
                 "POST",
-                "/api/v1/reports",
+                "/api/reports",
                 &headers,
                 Some(json!({"message":"Changed payload"}))
             )
@@ -299,7 +299,7 @@ mod tests {
                 send(
                     &harness.app,
                     "POST",
-                    "/api/v1/reports",
+                    "/api/reports",
                     &[("authorization", &auth), ("idempotency-key", &key)],
                     Some(payload.clone())
                 )
@@ -312,7 +312,7 @@ mod tests {
             send(
                 &harness.app,
                 "POST",
-                "/api/v1/reports",
+                "/api/reports",
                 &[
                     ("authorization", &auth),
                     ("idempotency-key", "report-eleven")
@@ -328,7 +328,7 @@ mod tests {
             send(
                 &harness.app,
                 "POST",
-                "/api/v1/reports",
+                "/api/reports",
                 &headers,
                 Some(payload.clone())
             )
@@ -341,7 +341,7 @@ mod tests {
             send(
                 &harness.app,
                 "POST",
-                "/api/v1/reports",
+                "/api/reports",
                 &[
                     ("authorization", &bob),
                     ("idempotency-key", "browser-report")
