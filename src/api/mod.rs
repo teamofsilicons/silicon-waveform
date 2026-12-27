@@ -83,7 +83,7 @@ impl HealthMetrics {
     }
 }
 fn proc_kb(key: &str) -> Option<u64> { proc_kb_from("/proc/self/status", key) }
-fn proc_kb_from(path: &str, key: &str) -> Option<u64> { std::fs::read_to_string(path).ok()?.lines().find_map(|line| { let (name, value) = line.split_once(':')?; (name == key).then(|| value.split_whitespace().next()?.parse::<u64>().ok()?).flatten() }) }
+fn proc_kb_from(path: &str, key: &str) -> Option<u64> { std::fs::read_to_string(path).ok()?.lines().find_map(|line| { let (name, value) = line.split_once(':')?; (name == key).then(|| value.split_whitespace().next()?.parse::<u64>().ok()).flatten() }) }
 
 impl ApiState {
     /// Constructs immutable handler state.
