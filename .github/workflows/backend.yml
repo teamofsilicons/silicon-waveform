@@ -156,7 +156,7 @@ jobs:
   deploy:
     name: Deploy
     needs: changed
-    if: ${{ needs.changed.outputs.backend == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main') }}
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main') }}
     concurrency:
       group: backend-deploy
       cancel-in-progress: false
