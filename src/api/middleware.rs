@@ -22,8 +22,8 @@ use super::{ApiState, error::ApiError, headers};
 use crate::shutdown::Stopping;
 
 const REQUEST_ID_HEADER: &str = "x-request-id";
-const TTS_PATH: &str = "/api/tts";
-const STT_PATH: &str = "/api/stt";
+const TTS_PATH: &str = "/api/v1/tts";
+const STT_PATH: &str = "/api/v1/stt";
 const LIVENESS_PATH: &str = "/health/live";
 const READINESS_PATH: &str = "/health/ready";
 /// Asked every few seconds by Kubernetes. `/readyz` limits itself (see `DatabaseProbe`), so
@@ -261,7 +261,7 @@ mod tests {
         assert_eq!(admission_class("/health/ready"), AdmissionClass::Readiness);
         assert_eq!(admission_class("/healthz"), AdmissionClass::Bypass);
         assert_eq!(admission_class("/readyz"), AdmissionClass::Bypass);
-        assert_eq!(admission_class("/api/tts"), AdmissionClass::Public);
+        assert_eq!(admission_class("/api/v1/tts"), AdmissionClass::Public);
     }
 
     #[test]
@@ -274,15 +274,15 @@ mod tests {
         );
 
         assert_eq!(
-            deadlines.for_path("/api/tts"),
+            deadlines.for_path("/api/v1/tts"),
             Some(Duration::from_secs(305))
         );
         assert_eq!(
-            deadlines.for_path("/api/stt"),
+            deadlines.for_path("/api/v1/stt"),
             Some(Duration::from_secs(605))
         );
         assert_eq!(
-            deadlines.for_path("/api/capabilities"),
+            deadlines.for_path("/api/v1/capabilities"),
             Some(Duration::from_secs(10))
         );
         assert_eq!(deadlines.for_path("/health/live"), None);

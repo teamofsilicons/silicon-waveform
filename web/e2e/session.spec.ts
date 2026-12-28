@@ -84,7 +84,7 @@ test("signing out revokes the sign-in, closes every door, and other tabs follow"
   await other.close();
   await expect(page.getByRole("main").getByRole("status")).toContainText(`You are signed out of ${appConfig.name}`);
   expect(await sessionOf(context)).toEqual({ signed_in: false });
-  const api = await page.request.get("/api/anything");
+  const api = await page.request.get("/api/api/v1/anything");
   expect(api.status()).toBe(401);
   await page.goto(appConfig.home);
   await page.waitForURL(url => !url.href.startsWith(BASE), { timeout: 30_000 });

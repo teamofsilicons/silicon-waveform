@@ -2,7 +2,7 @@
 //! key set, proof verification and issuance, introspection and account lookups.
 //!
 //! Every call goes through `silicon-accounts-client`, except proof refresh:
-//! version 0.10.0 cannot attach an `Idempotency-Key` to `POST /proofs/refresh`,
+//! version 0.10.0 cannot attach an `Idempotency-Key` to `POST /v1/proofs/refresh`,
 //! and a retried refresh must return the same rotated tokens, so that one call is
 //! made directly with Waveform's app credentials.
 
@@ -46,7 +46,7 @@ const SIGN_IN_CHECK_WAIT: Duration = Duration::from_secs(2);
 /// After Silicon Accounts did not say so in time, one request per copy asks again this often.
 const SIGN_IN_CHECK_RETRY: Duration = Duration::from_secs(30);
 /// Photos people uploaded to Silicon Accounts.
-const PHOTO_PATH: &str = "/photos/";
+const PHOTO_PATH: &str = "/v1/photos/";
 /// Profile-photo links persisted before Silicon Accounts moved to its backend origin.
 const LEGACY_PHOTO_PATH: &str = "/v1/photos/";
 /// Accounts allows 600 lookups per minute per app; all copies of Waveform together use at most half.
@@ -327,7 +327,7 @@ impl AccountsGateway {
     }
 
     /// The account behind an access token, as Accounts shows it to Waveform
-    /// (`GET /userinfo`): display name, photo and profile version.
+    /// (`GET /v1/userinfo`): display name, photo and profile version.
     ///
     /// # Errors
     ///
@@ -408,7 +408,7 @@ impl AccountsGateway {
         }
     }
 
-    /// Verifies a proof token with Waveform's credentials (`POST /proofs/verify`).
+    /// Verifies a proof token with Waveform's credentials (`POST /v1/proofs/verify`).
     ///
     /// # Errors
     ///
@@ -456,7 +456,7 @@ impl AccountsGateway {
         Ok(())
     }
 
-    /// `GET /accounts/{uuid}`.
+    /// `GET /v1/accounts/{uuid}`.
     ///
     /// # Errors
     ///
@@ -470,7 +470,7 @@ impl AccountsGateway {
         found(self.bounded(self.app().lookup(uuid)).await?)
     }
 
-    /// `GET /accounts/by-id/{id}` (current ids only).
+    /// `GET /v1/accounts/by-id/{id}` (current ids only).
     ///
     /// # Errors
     ///
@@ -516,7 +516,7 @@ impl AccountsGateway {
         }
     }
 
-    /// Rotates a proof refresh token (`POST /proofs/refresh`) with an
+    /// Rotates a proof refresh token (`POST /v1/proofs/refresh`) with an
     /// idempotency key, so a retry after a lost answer gets the same tokens.
     ///
     /// # Errors
@@ -528,7 +528,7 @@ impl AccountsGateway {
         idempotency_key: &str,
     ) -> Result<IssuedProof, ProofError> {
         let mut url = self.api_url.clone();
-        url.set_path("/proofs/refresh");
+        url.set_path("/v1/proofs/refresh");
         let response = self
             .http
             .post(url)
@@ -567,7 +567,7 @@ impl AccountsGateway {
         Err(ProofError::Unavailable)
     }
 
-    /// Revokes a proof Waveform issued (`POST /proofs/revoke`). Revoking an
+    /// Revokes a proof Waveform issued (`POST /v1/proofs/revoke`). Revoking an
     /// already revoked or unknown proof is not an error.
     ///
     /// # Errors

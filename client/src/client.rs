@@ -149,7 +149,7 @@ impl Client {
             || !proof.bytes().all(|byte| byte.is_ascii_graphic())
         {
             return Err(Error::Invalid(
-                "A proof must be a Silicon Accounts User verification proof token (sap_…, visible ASCII). Get one with POST /proofs/user-verification for receiving_app waveform; it is not an access or refresh token.".into(),
+                "A proof must be a Silicon Accounts User verification proof token (sap_…, visible ASCII). Get one with POST /v1/proofs/user-verification for receiving_app waveform; it is not an access or refresh token.".into(),
             ));
         }
         Ok(Self {
@@ -389,7 +389,7 @@ fn check_uuid(value: &str, what: &str) -> Result<()> {
 // ---- discovery and the signed-in account ------------------------------------------------
 
 impl Client {
-    /// `GET /api/accounts`: Waveform's app id, the Silicon Accounts it trusts and its docs.
+    /// `GET /api/v1/accounts`: Waveform's app id, the Silicon Accounts it trusts and its docs.
     /// Public; sends no credential.
     ///
     /// # Errors
@@ -403,7 +403,7 @@ impl Client {
         self.send_json(Method::GET, url, call, None::<&()>).await
     }
 
-    /// `GET /api/capabilities`: languages, formats, provider controls. Public.
+    /// `GET /api/v1/capabilities`: languages, formats, provider controls. Public.
     ///
     /// # Errors
     /// Transport, HTTP or decoding failures.
@@ -430,7 +430,7 @@ impl Client {
         self.send_json(Method::GET, url, call, None::<&()>).await
     }
 
-    /// `GET /api/me`: the account the access token belongs to (bearer tokens only).
+    /// `GET /api/v1/me`: the account the access token belongs to (bearer tokens only).
     ///
     /// # Errors
     /// `401` with the exact reason when the token is refused; transport and decoding failures.
@@ -468,7 +468,7 @@ impl Client {
         }
     }
 
-    /// `GET /api/silicons`: the Silicons the signed-in Carbon looks after that Waveform
+    /// `GET /api/v1/silicons`: the Silicons the signed-in Carbon looks after that Waveform
     /// knows (empty for a Silicon).
     ///
     /// # Errors
@@ -489,7 +489,7 @@ impl Client {
 // ---- speech -----------------------------------------------------------------------------
 
 impl Client {
-    /// `POST /api/tts`: synthesizes speech synchronously and stores the MP3 in the account's
+    /// `POST /api/v1/tts`: synthesizes speech synchronously and stores the MP3 in the account's
     /// Briefcase files (`file_url`), or, when Waveform cannot, holds it (`audio_url`,
     /// `storage.reason`). Reuse `idempotency` to retry the same request without running a
     /// provider twice.
@@ -509,7 +509,7 @@ impl Client {
         self.send_json(Method::POST, url, call, Some(request)).await
     }
 
-    /// `POST /api/stt`: transcribes a file in the account's own Briefcase files
+    /// `POST /api/v1/stt`: transcribes a file in the account's own Briefcase files
     /// synchronously (automatic provider fallback).
     ///
     /// # Errors
@@ -527,7 +527,7 @@ impl Client {
         self.send_json(Method::POST, url, call, Some(request)).await
     }
 
-    /// `POST /api/stt/source-target`: makes sure the account's Waveform folder exists in its
+    /// `POST /api/v1/stt/source-target`: makes sure the account's Waveform folder exists in its
     /// Briefcase drive (`apps/waveform`) and returns it. Upload an STT source there with
     /// Briefcase, then transcribe its permanent URL. No speech provider runs.
     ///
@@ -545,7 +545,7 @@ impl Client {
         .await
     }
 
-    /// `GET /api/audio/{request_id}`: downloads an MP3 Waveform holds for the account (TTS
+    /// `GET /api/v1/audio/{request_id}`: downloads an MP3 Waveform holds for the account (TTS
     /// answered `storage.status = "held"`), until `storage.expires_at`.
     ///
     /// # Errors
@@ -809,7 +809,7 @@ impl Client {
             .await
     }
 
-    /// `POST /api/storage-authorizations`: gives Waveform Briefcase access for the
+    /// `POST /api/v1/storage-authorizations`: gives Waveform Briefcase access for the
     /// signed-in account (or replaces it). Waveform asks Silicon Accounts for a User
     /// verification proof for Briefcase from this access token and keeps it encrypted. Only the
     /// account itself can do this (not a custodian), with its own bearer token.
@@ -854,7 +854,7 @@ impl Client {
         self.send_json(Method::DELETE, url, call, None::<&()>).await
     }
 
-    /// `POST /api/reports`: reports a bug to the Waveform maintainers, optionally with the
+    /// `POST /api/v1/reports`: reports a bug to the Waveform maintainers, optionally with the
     /// pull request that fixes it (`https://github.com/teamofsilicons/silicon-waveform/pull/N`).
     /// Reuse `idempotency_key` (1-128 letters, digits, `-`, `_`) to retry the same report.
     ///

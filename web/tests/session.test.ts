@@ -21,7 +21,7 @@ test("return paths stay on this site and off the sign-in routes", () => {
     assert.equal(safeReturnPath(hostile), "/", String(hostile));
   }
   assert.equal(safeReturnPath("/auth/callback?code=x"), "/");
-  assert.equal(safeReturnPath("/api/items"), "/");
+  assert.equal(safeReturnPath("/api/api/v1/items"), "/");
   assert.equal(safeReturnPath("/sign-in?error=x"), "/");
   assert.equal(safeReturnPath("/authority"), "/authority", "only the routes themselves, not lookalike paths");
 });
@@ -78,7 +78,7 @@ test("up to three sign-ins wait at once, each for ten minutes", () => {
 });
 
 test("state-changing requests must come from this site", () => {
-  const at = (method: string, headers: Record<string, string>) => new Request("http://127.0.0.1:4260/api/items", { method, headers });
+  const at = (method: string, headers: Record<string, string>) => new Request("http://127.0.0.1:4260/api/api/v1/items", { method, headers });
   assert.equal(sameOriginProblem(at("GET", {})), null);
   assert.equal(sameOriginProblem(at("POST", { origin: "http://127.0.0.1:4260", "sec-fetch-site": "same-origin" })), null);
   assert.equal(sameOriginProblem(at("POST", { origin: "http://localhost:4260" })), null, "the loopback twin in development");

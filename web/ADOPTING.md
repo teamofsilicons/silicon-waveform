@@ -67,8 +67,8 @@ version you read:
 
 ```sh
 APP=remind; ACCOUNTS=http://127.0.0.1:9589          # production: https://backend.accounts.teamofsilicons.com (with care)
-curl -s -u "$APP:$APP_SECRET" "$ACCOUNTS/apps/$APP" | jq '{v: .config_version, uris: .signin_config.redirect_uris}'
-curl -s -X PATCH -u "$APP:$APP_SECRET" "$ACCOUNTS/apps/$APP/signin-config" -H 'Content-Type: application/json' \
+curl -s -u "$APP:$APP_SECRET" "$ACCOUNTS/v1/apps/$APP" | jq '{v: .config_version, uris: .signin_config.redirect_uris}'
+curl -s -X PATCH -u "$APP:$APP_SECRET" "$ACCOUNTS/v1/apps/$APP/signin-config" -H 'Content-Type: application/json' \
   -d '{"expected_version": 7, "redirect_uris": ["…every uri you read…", "http://127.0.0.1:4180/auth/callback", "http://localhost:4180/auth/callback"]}'
 ```
 
@@ -130,10 +130,10 @@ Check each screen in both themes, at 1440 and 390 wide, with the keyboard alone.
 ## 7. Call the service
 
 The browser calls `/api/<the service's own path>`; the kit forwards it to `SILICON_WAVEFORM_BACKEND_URL` unchanged and adds
-`Authorization: Bearer <access token>`. So the old frontend's `fetch("https://service/x", { headers: { Authorization
-} })` becomes `api.get("/x")` in a client component, or `apiFetch("/x")` in a Server Component.
+`Authorization: Bearer <access token>`. So the old frontend's `fetch("https://service/v1/x", { headers: { Authorization
+} })` becomes `api.get("/v1/x")` in a client component, or `apiFetch("/v1/x")` in a Server Component.
 
-- **Paths** stay the service's own (`/reminders/42`). Encode ids with `seg()` (`/accounts/by-id/${seg("c:ada")}`).
+- **Paths** stay the service's own (`/v1/reminders/42`). Encode ids with `seg()` (`/v1/accounts/by-id/${seg("c:ada")}`).
 - **Headers**: the proxy forwards an allowlist (README, "The API proxy"). A header the service needs from the browser
   (`x-<app>-cursor`) goes in `appConfig.api.forwardHeaders`; one the browser needs back (`x-total-count`) in
   `exposeHeaders`. Cookies and the browser's `Authorization` never cross.

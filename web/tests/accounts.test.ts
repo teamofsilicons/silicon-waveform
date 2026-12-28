@@ -13,7 +13,7 @@ import { applyTestEnv, json, mockFetch } from "./env";
 const ACCOUNT = { uuid: "nln", kind: "carbon" as const, id: "c:ada", display_name: "Ada", pfp_url: null, custodian: null };
 const token = (iss: string) => `eyJhbGciOiJFZERTQSJ9.${Buffer.from(JSON.stringify({ iss, sub: "nln" })).toString("base64url")}.sig`;
 const session = (iss: string): StoredSession => ({ v: 1, at: token(iss), rt: "sar_current", ae: Date.now() + 20 * 60_000, re: Date.now() + 86_400_000, scope: "profile", acct: ACCOUNT });
-const document = { issuer: "https://login.example", authorization_endpoint: "https://login.example/authorize", token_endpoint: "https://backend.login.example/oauth/token", jwks_uri: "https://login.example/keys" };
+const document = { issuer: "https://login.example", authorization_endpoint: "https://login.example/authorize", token_endpoint: "https://backend.login.example/v1/oauth/token", jwks_uri: "https://login.example/keys" };
 let backends = 0;
 /** A new backend for every test, so nothing is answered from another test's cache. */
 const ownAccounts = () => {

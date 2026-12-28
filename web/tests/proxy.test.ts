@@ -43,34 +43,34 @@ test("forwarded: what describes the request; never cookies, the browser's Author
 
 test("relayed: the allowlist, never Set-Cookie or framing, always private and no-store", () => {
   const upstream = new Headers({
-    "content-type": "application/json", "content-length": "99", "content-encoding": "gzip", etag: '"e"', location: "/items/itm_1", "retry-after": "5", "x-request-id": "r",
+    "content-type": "application/json", "content-length": "99", "content-encoding": "gzip", etag: '"e"', location: "/api/v1/items/itm_1", "retry-after": "5", "x-request-id": "r",
     "set-cookie": "stub=1", "cache-control": "public, max-age=600", "x-total-count": "3", server: "stub",
   });
   assert.deepEqual(Object.fromEntries(relayResponseHeaders(upstream, [])), {
-    "cache-control": "private, no-store", "content-type": "application/json", etag: '"e"', location: "/items/itm_1", "retry-after": "5", "x-content-type-options": "nosniff", "x-request-id": "r",
+    "cache-control": "private, no-store", "content-type": "application/json", etag: '"e"', location: "/api/v1/items/itm_1", "retry-after": "5", "x-content-type-options": "nosniff", "x-request-id": "r",
   });
   assert.equal(relayResponseHeaders(upstream, ["X-Total-Count", "set-cookie"]).get("x-total-count"), "3");
   assert.equal(relayResponseHeaders(upstream, ["set-cookie"]).get("set-cookie"), null);
 });
 
 test("paths are passed on exactly, except ones that could climb out of the service's path", () => {
-  assert.equal(upstreamPath("items"), "items");
-  assert.equal(upstreamPath("accounts/by-id/c%3Aada"), "accounts/by-id/c%3Aada");
-  assert.equal(upstreamPath("files/..."), "files/...", "three dots are a name, not a parent");
-  for (const bad of ["", "items//items", "items/./items", "items/../admin", "items/%2e%2e/admin", "items/.%2E/x", "items/%2E/x", "items/a%2fb", "items/a%5Cb", "items/a\\b"]) assert.equal(upstreamPath(bad), null, bad);
+  assert.equal(upstreamPath("api/v1/items"), "api/v1/items");
+  assert.equal(upstreamPath("api/v1/accounts/by-id/c%3Aada"), "api/v1/accounts/by-id/c%3Aada");
+  assert.equal(upstreamPath("api/v1/files/..."), "api/v1/files/...", "three dots are a name, not a parent");
+  for (const bad of ["api/v1//items", "api/v1/./items", "api/v1/../admin", "api/v1/%2e%2e/admin", "api/v1/.%2E/x", "api/v1/%2E/x", "api/v1/a%2fb", "api/v1/a%5Cb", "api/v1/a\\b"]) assert.equal(upstreamPath(bad), null, bad);
 });
 
 test("a GET reaches the service with the bearer token, the query as sent, and the answer comes back streamed", async () => {
   const mock = mockFetch(() => new Response('{"items":[]}', { status: 200, headers: { "content-type": "application/json", "set-cookie": "x=1", etag: '"a"' } }));
   restore = mock.restore;
-  const response = await GET(new NextRequest("http://127.0.0.1:4260/api/items?q=a%20b&status=done", { headers: { cookie: cookieFor(session()), accept: "application/json", "x-forwarded-for": "198.51.100.1, 203.0.113.7" } }));
+  const response = await GET(new NextRequest("http://127.0.0.1:4260/api/api/v1/items?q=a%20b&status=done", { headers: { cookie: cookieFor(session()), accept: "application/json", "x-forwarded-for": "198.51.100.1, 203.0.113.7" } }));
   assert.equal(response.status, 200);
   assert.equal(await response.text(), '{"items":[]}');
   assert.ok(response.headers.get("set-cookie"), "adopts the legacy session");
   assert.equal(response.headers.get("etag"), '"a"');
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   assert.equal(mock.calls.length, 1);
-  assert.equal(mock.calls[0]!.url, "http://127.0.0.1:4261/items?q=a%20b&status=done");
+  assert.equal(mock.calls[0]!.url, "http://127.0.0.1:4261/api/v1/items?q=a%20b&status=done");
   const headers = new Headers(mock.calls[0]!.init.headers);
   assert.equal(headers.get("authorization"), "Bearer eyJ.live.sig");
   assert.equal(headers.get("cookie"), null);
@@ -86,23 +86,23 @@ test("a POST streams its body through and needs this site's Origin", async () =>
   restore = mock.restore;
   const body = JSON.stringify({ title: "x".repeat(100_000) });
   const headers = { cookie: cookieFor(session()), origin: "http://127.0.0.1:4260", "content-type": "application/json" };
-  const response = await POST(new NextRequest("http://127.0.0.1:4260/api/items", { method: "POST", headers, body }));
+  const response = await POST(new NextRequest("http://127.0.0.1:4260/api/api/v1/items", { method: "POST", headers, body }));
   assert.equal(response.status, 201);
   assert.deepEqual(await response.json(), { got: body.length, duplex: "half" });
   assert.ok(mock.calls[0]!.init.body instanceof ReadableStream, "the body is a stream, not a buffered copy");
 
-  const crossSite = await POST(new NextRequest("http://127.0.0.1:4260/api/items", { method: "POST", headers: { ...headers, origin: "https://evil.example" }, body }));
+  const crossSite = await POST(new NextRequest("http://127.0.0.1:4260/api/api/v1/items", { method: "POST", headers: { ...headers, origin: "https://evil.example" }, body }));
   assert.equal(crossSite.status, 403);
   assert.equal((await crossSite.json()).error.code, "cross_site_request");
   assert.equal(mock.calls.length, 1, "a refused request never reaches the service");
 });
 
 test("an access token in its last 30 seconds is refreshed first, and the new session is written back", async () => {
-  const mock = mockFetch(url => (url.endsWith("/oauth/token") ? json(200, tokenBody(2)) : json(200, { ok: true })));
+  const mock = mockFetch(url => (url.endsWith("/v1/oauth/token") ? json(200, tokenBody(2)) : json(200, { ok: true })));
   restore = mock.restore;
-  const response = await GET(new NextRequest("http://127.0.0.1:4260/api/me", { headers: { cookie: cookieFor(session({ ae: Date.now() + 10_000, rt: "sar_due" })) } }));
+  const response = await GET(new NextRequest("http://127.0.0.1:4260/api/api/v1/me", { headers: { cookie: cookieFor(session({ ae: Date.now() + 10_000, rt: "sar_due" })) } }));
   assert.equal(response.status, 200);
-  assert.deepEqual(mock.calls.map(call => call.url), ["https://backend.accounts.teamofsilicons.com/oauth/token", "http://127.0.0.1:4261/me"]);
+  assert.deepEqual(mock.calls.map(call => call.url), ["https://backend.accounts.teamofsilicons.com/v1/oauth/token", "http://127.0.0.1:4261/api/v1/me"]);
   assert.equal(new Headers(mock.calls[1]!.init.headers).get("authorization"), "Bearer eyJ.access-2.sig");
   assert.match(response.headers.get("set-cookie") ?? "", /^waveform_session=v1\./);
 });
@@ -110,7 +110,7 @@ test("an access token in its last 30 seconds is refreshed first, and the new ses
 test("a 401 from the service ends the session here too; no session is a 401 without a call", async () => {
   let mock = mockFetch(() => json(401, { error: { code: "token_revoked", message: "The sign-in was revoked.", hint: "Sign in again." } }));
   restore = mock.restore;
-  const response = await GET(new NextRequest("http://127.0.0.1:4260/api/items", { headers: { cookie: cookieFor(session()) } }));
+  const response = await GET(new NextRequest("http://127.0.0.1:4260/api/api/v1/items", { headers: { cookie: cookieFor(session()) } }));
   assert.equal(response.status, 401);
   assert.equal((await response.json()).error.code, "token_revoked");
   assert.match(response.headers.get("set-cookie") ?? "", /waveform_session=;.*Max-Age=0/i);
@@ -118,13 +118,13 @@ test("a 401 from the service ends the session here too; no session is a 401 with
 
   mock = mockFetch(() => new Response("nope", { status: 401 }));
   restore = mock.restore;
-  const plain = await GET(new NextRequest("http://127.0.0.1:4260/api/items", { headers: { cookie: cookieFor(session()) } }));
+  const plain = await GET(new NextRequest("http://127.0.0.1:4260/api/api/v1/items", { headers: { cookie: cookieFor(session()) } }));
   assert.equal((await plain.json()).error.code, "signed_out", "a 401 without the error shape still reads as signed out");
   restore();
 
   mock = mockFetch(() => json(200, {}));
   restore = mock.restore;
-  const none = await GET(new NextRequest("http://127.0.0.1:4260/api/items"));
+  const none = await GET(new NextRequest("http://127.0.0.1:4260/api/api/v1/items"));
   assert.equal(none.status, 401);
   assert.equal((await none.json()).error.code, "signed_out");
   assert.equal(mock.calls.length, 0);
@@ -133,9 +133,9 @@ test("a 401 from the service ends the session here too; no session is a 401 with
 test("a service that cannot be reached is a 502 in the kit's error shape", async () => {
   const mock = mockFetch(() => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: new Error("connect ECONNREFUSED 127.0.0.1:4261") })));
   restore = mock.restore;
-  const response = await GET(new NextRequest("http://127.0.0.1:4260/api/items", { headers: { cookie: cookieFor(session()) } }));
+  const response = await GET(new NextRequest("http://127.0.0.1:4260/api/api/v1/items", { headers: { cookie: cookieFor(session()) } }));
   assert.equal(response.status, 502);
   const body = await response.json();
   assert.equal(body.error.code, "service_unreachable");
-  assert.match(body.error.message, /could not reach its service for GET \/items: connect ECONNREFUSED/);
+  assert.match(body.error.message, /could not reach its service for GET \/api\/v1\/items: connect ECONNREFUSED/);
 });

@@ -73,7 +73,7 @@ Waveform's app at Silicon Accounts needs:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `SILICON_WAVEFORM_BACKEND_URL` | `https://backend.waveform.teamofsilicons.com` in production, `http://127.0.0.1:<port>` elsewhere | Waveform's own backend address; held audio is served at `{address}/api/audio/{request_id}`. |
+| `SILICON_WAVEFORM_BACKEND_URL` | `https://backend.waveform.teamofsilicons.com` in production, `http://127.0.0.1:<port>` elsewhere | Waveform's own backend address; held audio is served at `{address}/api/v1/audio/{request_id}`. |
 | `WAVEFORM_ENCRYPTION_KEY` | required in production | 64 lowercase hex characters (`openssl rand -hex 32`). Encrypts saved provider keys and Waveform's Briefcase access. Losing it loses every saved key. |
 | `WAVEFORM_IDEMPOTENCY_DIGEST_KEY` | required | Independent secret of at least 32 bytes. Keep it through rotations for the idempotency retention. |
 | `WAVEFORM_SPEECH_FIXTURES` | `false` | Development and CI only (refused in production): every speech request returns the prerecorded fixtures instead of calling a paid provider. |

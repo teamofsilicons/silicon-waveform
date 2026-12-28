@@ -29,7 +29,7 @@ async function tokenCall(form: Record<string, string>, headers: Record<string, s
   const env = serverEnv();
   let response: Response;
   try {
-    response = await fetch(`${env.accountsApiUrl}/oauth/token`, {
+    response = await fetch(`${env.accountsApiUrl}/v1/oauth/token`, {
       method: "POST",
       headers: { ...headers, Authorization: basicAuth(env), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams(form).toString(),
@@ -139,7 +139,7 @@ export async function revokeSession(session: Pick<StoredSession, "rt"> & Partial
   try {
     // Tokens of another Silicon Accounts are never sent to this one; they expire unused.
     if (await issuedElsewhere({ at: session.at ?? "" })) return false;
-    const response = await fetch(`${env.accountsApiUrl}/oauth/revoke`, {
+    const response = await fetch(`${env.accountsApiUrl}/v1/oauth/revoke`, {
       method: "POST",
       headers: { ...headers, Authorization: basicAuth(env), "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
       body: new URLSearchParams({ token: session.rt }).toString(),

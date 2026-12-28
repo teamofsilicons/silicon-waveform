@@ -84,7 +84,7 @@ def account(name):
     who = person if kind == "U" else {"uuid": name, "id": f"si:bot-{number}"}
     # A photo link from before photos moved to the backend's address.
     return {**who, "kind": "carbon" if kind == "U" else "silicon", "display_name": f"Account {name}",
-            "pfp_url": f"{ISSUER}/photos/{name}?v=3", "status": "active", "custodian": None if kind == "U" else person}
+            "pfp_url": f"{ISSUER}/v1/photos/{name}?v=3", "status": "active", "custodian": None if kind == "U" else person}
 
 
 def token(name, aud="waveform", age="0"):
@@ -160,17 +160,17 @@ class Accounts(Json):
             counts[f"GET {path}"] += 1
         if path == "/.well-known/openid-configuration":
             return self.answer(200, {"issuer": ISSUER, "authorization_endpoint": f"{ISSUER}/authorize",
-                                     "token_endpoint": f"{BACKEND}/oauth/token", "jwks_uri": f"{BACKEND}/.well-known/jwks.json"})
+                                     "token_endpoint": f"{BACKEND}/v1/oauth/token", "jwks_uri": f"{BACKEND}/.well-known/jwks.json"})
         if path == "/.well-known/jwks.json":
             return self.answer(200, {"keys": [{"kty": "OKP", "crv": "Ed25519", "x": PUBLIC, "kid": "test", "use": "sig", "alg": "EdDSA"}]})
-        if path == "/userinfo":
+        if path == "/v1/userinfo":
             user = subject(self.headers["authorization"].removeprefix("Bearer "))
             return self.answer(200, {**user, "version": 1, "membership_id": f"waveform:{user['uuid']}"})
-        if path.startswith("/accounts/by-id/"):
+        if path.startswith("/v1/accounts/by-id/"):
             handle = path.rsplit("/", 1)[1]
             found = account(handle.replace("c:user-", "U", 1).replace("si:bot-", "S", 1))
         else:
-            found = account(path.rsplit("/", 1)[1]) if path.startswith("/accounts/") else None
+            found = account(path.rsplit("/", 1)[1]) if path.startswith("/v1/accounts/") else None
         if found:
             return self.answer(200, found)
         return self.answer(404, {"error": {"code": "account_not_found", "message": "No such account."}})
@@ -185,20 +185,20 @@ class Accounts(Json):
             return self.answer(200, {})
         with lock:
             counts[f"POST {path}"] += 1
-        if path == "/oauth/introspect":
+        if path == "/v1/oauth/introspect":
             return self.answer(200, {"active": urllib.parse.parse_qs(raw.decode())["token"][0] not in ended})
         body = json.loads(raw or b"{}")
-        if path == "/proofs/user-verification":
+        if path == "/v1/proofs/user-verification":
             time.sleep(slow["seconds"])
             proof, made = issue(subject(body["subject_token"]), "waveform", body["receiving_app"], body["scopes"])
             return self.answer(201, {"proof_id": made["proof_id"], "kind": made["kind"], "proof_token": proof, "expires_at": FAR,
                                      "proof_refresh_token": "sapr_" + uuid.uuid4().hex, "refresh_expires_at": FAR,
                                      "issuing_app": "waveform", "receiving_app": body["receiving_app"],
                                      "user": made["user"], "scopes": made["scopes"]})
-        if path == "/proofs/verify":
+        if path == "/v1/proofs/verify":
             with lock:
                 return self.answer(200, proofs.get(body["proof_token"], {"valid": False, "expires_at": None}))
-        if path == "/proofs/revoke":
+        if path == "/v1/proofs/revoke":
             return self.answer(204)
         return self.answer(404, {"error": {"code": "not_found", "message": f"The stand-in has no {path}."}})
 

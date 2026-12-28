@@ -256,7 +256,7 @@ bodies. Panic bodies are converted to a generic internal error.
 
 **Status:** Accepted
 
-`GET /api/capabilities` is unauthenticated, side-effect free, and generated
+`GET /api/v1/capabilities` is unauthenticated, side-effect free, and generated
 from compile-time normalized capabilities rather than live provider probes. All
 nested response fields are always present. Results are cacheable for five
 minutes because provider health does not change the stable public contract.
@@ -265,7 +265,7 @@ minutes because provider health does not change the stable public contract.
 
 **Status:** Accepted
 
-Waveform adds `/health/live` and `/health/ready` outside `/api`. Liveness
+Waveform adds `/health/live` and `/health/ready` outside `/api/v1`. Liveness
 reports only process health. Readiness checks required configuration,
 PostgreSQL, the audio normalizer, and that at least one configured provider
 exists for each operation; it does not call billable provider APIs. These routes
@@ -306,12 +306,12 @@ The exact product-specified models are current official models as of
 
 - Gemini TTS: `gemini-3.1-flash-tts-preview` through the Gemini Interactions API.
 - ElevenLabs TTS: `eleven_multilingual_v2` through synchronous
-  `/text-to-speech/{voice_id}` with `mp3_44100_128` output.
-- OpenAI TTS: `tts-1` through `/audio/speech` with explicit MP3 output.
+  `/v1/text-to-speech/{voice_id}` with `mp3_44100_128` output.
+- OpenAI TTS: `tts-1` through `/v1/audio/speech` with explicit MP3 output.
 - Gemini STT: `gemini-3.5-transcribe` through Files plus Interactions.
-- OpenAI STT: `gpt-transcribe` through multipart `/audio/transcriptions`.
+- OpenAI STT: `gpt-transcribe` through multipart `/v1/audio/transcriptions`.
 - Deepgram STT: `nova-3` with `language=multi` through synchronous
-  `/listen`.
+  `/v1/listen`.
 
 Model IDs, base URLs, voices, timeouts, and concurrency limits remain typed
 configuration so preview replacements and regional endpoints do not require a
@@ -402,7 +402,7 @@ the same limit. Values are normalized to lowercase and are never truncated.
 
 **Status:** Accepted; supersedes the OBO-verification clause of D-008
 
-IAM's current OpenAPI now includes `/api/obo-access/verify`. Waveform consumes
+IAM's current OpenAPI now includes `/api/v1/obo-access/verify`. Waveform consumes
 that proof online and validates issuer application, audience, action,
 organization, represented actor, expiry, and consumption state. Bearer tokens
 continue to use online introspection. The remaining IAM blocker is a distinct
@@ -875,7 +875,7 @@ allow-list. Everything belongs to the account that made the request; a Carbon ca
 history of the Silicons it is custodian of, but never acts as them. Briefcase is reached with User verification
 proofs for `briefcase`; when that is not possible the speech still completes and Waveform holds the MP3. Existing
 rows keep their private storage keys and are linked to Accounts uuids at cutover by `waveform-api link-identities`.
-The API keeps `/api` with contract 2.0.0.
+The API keeps `/api/v1` with contract 2.0.0.
 
 The full record of the judgement calls, the old-to-new mapping and the configuration is
 [`docs/migration/decisions.md`](docs/migration/decisions.md).
@@ -911,7 +911,7 @@ and the runbook [`docs/migration/cutover.md`](docs/migration/cutover.md).
 **Status:** Accepted, at the Carbon's request ("no telemetry"). Release 0.7.0 of the service, client and CLI.
 
 The service, the CLI and the client record and send no telemetry: the Space Station recorder, its dependency and
-`POST /api/telemetry` are removed, and the website sends no browser events. The per-account preference is no
+`POST /api/v1/telemetry` are removed, and the website sends no browser events. The per-account preference is no
 longer read, written or answered; `telemetry_enabled` from an older client is accepted and ignored, and its column
 stays (no destructive migration). `waveform telemetry` and `waveform config telemetry` remain as hidden commands that
 change nothing, and the client's telemetry API remains as deprecated no-ops, so older scripts and callers keep

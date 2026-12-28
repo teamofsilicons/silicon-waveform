@@ -649,7 +649,7 @@ mod tests {
                     .url("v1/audio/speech")
                     .ok()
                     .map(|url| url.path().to_owned()),
-                Some("/audio/speech".to_owned())
+                Some("/v1/audio/speech".to_owned())
             );
         }
     }

@@ -277,9 +277,9 @@ pub fn router(state: ApiState, server: &ServerSettings) -> Router {
     let stopping = state.stopping.clone();
     let health_state = state.clone();
     let router = Router::new()
-        .route("/api/tts", post(synthesize))
-        .route("/api/stt", post(transcribe))
-        .route("/api/capabilities", get(capabilities))
+        .route("/api/v1/tts", post(synthesize))
+        .route("/api/v1/stt", post(transcribe))
+        .route("/api/v1/capabilities", get(capabilities))
         .route("/health/live", get(liveness))
         .route("/health", get(health))
         .route("/health/ready", get(readiness))

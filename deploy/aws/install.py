@@ -218,7 +218,7 @@ if a.start_api:
     # token with exactly {"active": false} when Waveform's credentials are right, and 401 when they are not.
     encoded=base64.b64encode((env['WAVEFORM_APP_ID']+':'+env['WAVEFORM_APP_SECRET']).encode()).decode()
     accounts_api=env['SILICON_ACCOUNTS_BACKEND_URL']
-    request=urllib.request.Request(accounts_api.rstrip('/')+'/oauth/introspect',data=urllib.parse.urlencode({'token':'waveform-deploy-preflight'}).encode(),headers={'authorization':'Basic '+encoded,'content-type':'application/x-www-form-urlencoded'})
+    request=urllib.request.Request(accounts_api.rstrip('/')+'/v1/oauth/introspect',data=urllib.parse.urlencode({'token':'waveform-deploy-preflight'}).encode(),headers={'authorization':'Basic '+encoded,'content-type':'application/x-www-form-urlencoded'})
     try:
         with urllib.request.urlopen(request,timeout=20) as response:
             if json.loads(response.read() or b'null')!={'active':False}:

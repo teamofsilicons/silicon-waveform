@@ -11,7 +11,7 @@
  *
  * Seed a query with what the Server Component already fetched, so the page paints without a second request:
  *
- *   const items = useQuery({ queryKey: ["items"], queryFn: ({ signal }) => api.get<Item[]>("/items", { signal }), initialData });
+ *   const items = useQuery({ queryKey: ["items"], queryFn: ({ signal }) => api.get<Item[]>("/api/v1/items", { signal }), initialData });
  */
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { ApiError, isSignedOutError } from "../errors";

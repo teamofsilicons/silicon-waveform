@@ -254,99 +254,99 @@ def scenario_1(run: Run) -> None:
     """A Carbon on the API: discovery, /me, provider keys, preferences, speech, history, Briefcase access."""
     c1 = run.ids["c1"]
     token = c1["waveform_token"]
-    status, body, _ = run.api("GET", "/api/accounts")
-    run.check("GET /api/accounts (public) names the app and Silicon Accounts",
+    status, body, _ = run.api("GET", "/api/v1/accounts")
+    run.check("GET /api/v1/accounts (public) names the app and Silicon Accounts",
               status == 200 and body["app_id"] == "waveform" and body["accounts_url"] == run.config.accounts_public,
               f"{status} {body}")
-    status, body, _ = run.api("GET", "/api/me", token)
+    status, body, _ = run.api("GET", "/api/v1/me", token)
     account = (body or {}).get("account", {}) if isinstance(body, dict) else {}
-    run.check("GET /api/me answers the Carbon's uuid, id and kind",
+    run.check("GET /api/v1/me answers the Carbon's uuid, id and kind",
               status == 200 and account.get("uuid") == c1["uuid"] and account.get("id") == c1["id"]
               and account.get("kind") == "carbon", f"{status} {account}")
     run.check("…and its display name and photo from Silicon Accounts",
               bool(account.get("display_name")) and str(account.get("pfp_url") or "").startswith("http"),
               f"display_name={account.get('display_name')!r} pfp_url={account.get('pfp_url')!r}")
-    status, body, _ = run.api("GET", "/api/me", c1["first_party_token"])
+    status, body, _ = run.api("GET", "/api/v1/me", c1["first_party_token"])
     run.check("a first-party Silicon Accounts token is refused (issued for another app)",
               status == 401 and "audience" in why(body), f"{status} {why(body)}")
 
     # Provider keys: create, list, read, replace, delete.
     first, second = f"sk-e2e-{uuid.uuid4().hex}", f"sk-e2e-{uuid.uuid4().hex}"
     run.hide(first, second)
-    status, body, _ = run.api("PUT", "/api/provider-keys/openai", token, body={"api_key": first})
-    run.check("create: PUT /api/provider-keys/openai", status == 204, f"{status} {body}")
-    status, body, _ = run.api("GET", "/api/provider-keys", token)
+    status, body, _ = run.api("PUT", "/api/v1/provider-keys/openai", token, body={"api_key": first})
+    run.check("create: PUT /api/v1/provider-keys/openai", status == 204, f"{status} {body}")
+    status, body, _ = run.api("GET", "/api/v1/provider-keys", token)
     items = {item["provider"]: item for item in (body or {}).get("items", [])} if status == 200 else {}
     run.check("list: the saved key is listed as configured, never shown",
               "openai" in items and items["openai"].get("configured") is True and first not in json.dumps(body),
               f"{status} {list(items)}")
     before = items.get("openai", {}).get("updated_at")
     time.sleep(1.1)
-    status, body, _ = run.api("PUT", "/api/provider-keys/openai", token, body={"api_key": second})
-    status2, body2, _ = run.api("GET", "/api/provider-keys", token)
+    status, body, _ = run.api("PUT", "/api/v1/provider-keys/openai", token, body={"api_key": second})
+    status2, body2, _ = run.api("GET", "/api/v1/provider-keys", token)
     after = {item["provider"]: item for item in (body2 or {}).get("items", [])}.get("openai", {}).get("updated_at")
     run.check("update: saving again replaces it (read back: a newer updated_at)",
               status == 204 and status2 == 200 and after and after != before, f"{before} -> {after}")
-    status, body, _ = run.api("DELETE", "/api/provider-keys/openai", token)
-    status2, body2, _ = run.api("GET", "/api/provider-keys", token)
-    run.check("delete: DELETE /api/provider-keys/openai, then it is gone",
+    status, body, _ = run.api("DELETE", "/api/v1/provider-keys/openai", token)
+    status2, body2, _ = run.api("GET", "/api/v1/provider-keys", token)
+    run.check("delete: DELETE /api/v1/provider-keys/openai, then it is gone",
               status == 204 and status2 == 200 and not any(i["provider"] == "openai" for i in body2.get("items", [])),
               f"{status} then {body2.get('items') if isinstance(body2, dict) else body2}")
 
     # Preferences.
-    status, body, _ = run.api("PATCH", "/api/preferences", token,
+    status, body, _ = run.api("PATCH", "/api/v1/preferences", token,
                               body={"voice_profile": "puck", "tts_order": ["elevenlabs", "gemini", "openai"]})
-    status2, body2, _ = run.api("GET", "/api/preferences", token)
+    status2, body2, _ = run.api("GET", "/api/v1/preferences", token)
     run.check("preferences: PATCH then GET shows the new voice and order",
               status == 200 and status2 == 200 and body2.get("voice_profile") == "puck"
               and body2.get("tts_order", [None])[0] == "elevenlabs", f"{status}/{status2} {body2}")
 
     # Speech, history and Briefcase.
     key = f"e2e-c1-tts-{run.n}"
-    status, tts, _ = run.api("POST", "/api/tts", token, body={"text": "Hello from Waveform's end-to-end run."}, idem=key)
+    status, tts, _ = run.api("POST", "/api/v1/tts", token, body={"text": "Hello from Waveform's end-to-end run."}, idem=key)
     origin = run.config.permanent_origin.rstrip("/")
     run.check("TTS stores the MP3 in the Carbon's own Briefcase drive, under apps/waveform",
               status == 200 and tts["storage"]["status"] == "stored"
               and str(tts.get("file_url", "")).startswith(f"{origin}/{c1['id']}/apps/waveform/tts_"),
               f"{status} {tts.get('file_url') if isinstance(tts, dict) else tts}")
     c1["tts_request_id"], c1["tts_file_url"] = tts.get("request_id"), tts.get("file_url")
-    status, replay, _ = run.api("POST", "/api/tts", token, body={"text": "Hello from Waveform's end-to-end run."}, idem=key)
+    status, replay, _ = run.api("POST", "/api/v1/tts", token, body={"text": "Hello from Waveform's end-to-end run."}, idem=key)
     run.check("the same Idempotency-Key answers the same speech (no second job)",
               status == 200 and replay.get("request_id") == c1["tts_request_id"], f"{replay.get('request_id')}")
-    status, jobs, _ = run.api("GET", "/api/jobs?limit=10", token)
+    status, jobs, _ = run.api("GET", "/api/v1/jobs?limit=10", token)
     ids = [job["id"] for job in (jobs or {}).get("items", [])] if status == 200 else []
     run.check("history lists the job", c1["tts_request_id"] in ids, f"{status} {len(ids)} job(s)")
-    status, job, _ = run.api("GET", f"/api/jobs/{c1['tts_request_id']}", token)
+    status, job, _ = run.api("GET", f"/api/v1/jobs/{c1['tts_request_id']}", token)
     run.check("history reads the job: completed tts, content-free",
               status == 200 and job.get("status") == "completed" and job.get("operation") == "tts", f"{status} {job}")
-    status, stt, _ = run.api("POST", "/api/stt", token, body={"file_url": c1["tts_file_url"]}, idem=True)
+    status, stt, _ = run.api("POST", "/api/v1/stt", token, body={"file_url": c1["tts_file_url"]}, idem=True)
     run.check("STT reads that file back from Briefcase with the proof and transcribes it",
               status == 200 and "STT worked" in str(stt.get("transcript", "")), f"{status} {why(stt) or stt.get('provider')}")
-    status, target, _ = run.api("POST", "/api/stt/source-target", token, body={})
-    run.check("POST /api/stt/source-target names the account's Waveform folder",
+    status, target, _ = run.api("POST", "/api/v1/stt/source-target", token, body={})
+    run.check("POST /api/v1/stt/source-target names the account's Waveform folder",
               status == 200 and target.get("folder_path") == "apps/waveform" and bool(target.get("folder_id")),
               f"{status} {target}")
 
-    status, auth, _ = run.api("GET", "/api/storage-authorizations", token)
+    status, auth, _ = run.api("GET", "/api/v1/storage-authorizations", token)
     first_proof = (auth or {}).get("briefcase", {}).get("proof_id")
     run.check("Briefcase access is active, with the four Briefcase scopes",
               status == 200 and auth["briefcase"]["status"] == "active" and auth["briefcase"]["scopes"] == BRIEFCASE_SCOPES,
               f"{status} {auth.get('briefcase', {}).get('status') if isinstance(auth, dict) else auth}")
-    status, auth, _ = run.api("DELETE", "/api/storage-authorizations", token)
-    run.check("revoke: DELETE /api/storage-authorizations", status == 200 and auth["briefcase"]["status"] == "revoked",
+    status, auth, _ = run.api("DELETE", "/api/v1/storage-authorizations", token)
+    run.check("revoke: DELETE /api/v1/storage-authorizations", status == 200 and auth["briefcase"]["status"] == "revoked",
               f"{status} {auth.get('briefcase', {}).get('revoked_reason') if isinstance(auth, dict) else auth}")
-    status, held, _ = run.api("POST", "/api/tts", token, body={"text": "Spoken after revoking."}, idem=True)
+    status, held, _ = run.api("POST", "/api/v1/tts", token, body={"text": "Spoken after revoking."}, idem=True)
     c1["held_request_id"] = (held or {}).get("request_id")
-    status2, auth, _ = run.api("GET", "/api/storage-authorizations", token)
+    status2, auth, _ = run.api("GET", "/api/v1/storage-authorizations", token)
     run.check("after a revoke, speech is held by Waveform and the access stays revoked (as documented)",
               status == 200 and held["storage"]["status"] == "held" and held["storage"].get("reason") == "storage_not_authorized"
               and auth["briefcase"]["status"] == "revoked",
               f"storage={held.get('storage', {}).get('reason')} access={auth.get('briefcase', {}).get('status')}")
-    status, auth, _ = run.api("POST", "/api/storage-authorizations", token)
+    status, auth, _ = run.api("POST", "/api/v1/storage-authorizations", token)
     run.check("approve again: POST issues a NEW proof (not the revoked one)",
               status == 201 and auth["briefcase"]["status"] == "active" and auth["briefcase"]["proof_id"] != first_proof,
               f"{status} new={auth.get('briefcase', {}).get('proof_id')} old={first_proof}")
-    status, tts, _ = run.api("POST", "/api/tts", token, body={"text": "Stored again after approving."}, idem=True)
+    status, tts, _ = run.api("POST", "/api/v1/tts", token, body={"text": "Stored again after approving."}, idem=True)
     run.check("…and speech lands in Briefcase again", status == 200 and tts["storage"]["status"] == "stored",
               f"{tts.get('storage') if isinstance(tts, dict) else tts}")
     calls = [c for c in run.stub_calls() if c.get("user_uuid") == c1["uuid"] and c.get("outcome") == "accepted"]
@@ -471,60 +471,60 @@ def scenario_4(run: Run) -> None:
     """Custodians manage their Silicons' Waveform data; outsiders see nothing; nobody speaks as another account."""
     c1, s1, c2 = run.ids["c1"], run.ids["s1"], run.ids["c2"]
     t1, t2, sid = c1["waveform_token"], c2["waveform_token"], s1["id"]
-    status, jobs, _ = run.api("GET", f"/api/jobs?account={sid}", t1)
+    status, jobs, _ = run.api("GET", f"/api/v1/jobs?account={sid}", t1)
     run.check("custodian reads the Silicon's history (?account=si:…)",
               status == 200 and any(job["id"] == s1.get("tts_request_id") for job in jobs.get("items", [])),
               f"{status} {len((jobs or {}).get('items', [])) if isinstance(jobs, dict) else jobs}")
-    status, job, _ = run.api("GET", f"/api/jobs/{s1.get('tts_request_id')}?account={sid}", t1)
+    status, job, _ = run.api("GET", f"/api/v1/jobs/{s1.get('tts_request_id')}?account={sid}", t1)
     run.check("custodian reads one of the Silicon's jobs", status == 200 and job.get("operation") == "tts", f"{status}")
-    status, prefs, _ = run.api("PATCH", f"/api/preferences?account={sid}", t1,
+    status, prefs, _ = run.api("PATCH", f"/api/v1/preferences?account={sid}", t1,
                                body={"tts_order": ["openai", "gemini", "elevenlabs"]})
     run.check("custodian changes the Silicon's preferences",
               status == 200 and prefs["account"]["uuid"] == s1["uuid"] and prefs["tts_order"][0] == "openai", f"{status}")
     key = f"el-e2e-{uuid.uuid4().hex}"
     run.hide(key)
-    status, _, _ = run.api("PUT", f"/api/provider-keys/elevenlabs?account={sid}", t1, body={"api_key": key})
-    status2, listed, _ = run.api("GET", f"/api/provider-keys?account={sid}", t1)
-    status3, _, _ = run.api("DELETE", f"/api/provider-keys/elevenlabs?account={sid}", t1)
+    status, _, _ = run.api("PUT", f"/api/v1/provider-keys/elevenlabs?account={sid}", t1, body={"api_key": key})
+    status2, listed, _ = run.api("GET", f"/api/v1/provider-keys?account={sid}", t1)
+    status3, _, _ = run.api("DELETE", f"/api/v1/provider-keys/elevenlabs?account={sid}", t1)
     run.check("custodian saves, lists and deletes a provider key for the Silicon (write-only)",
               status == 204 and status2 == 200 and any(i["provider"] == "elevenlabs" for i in listed["items"])
               and key not in json.dumps(listed) and status3 == 204, f"{status}/{status2}/{status3}")
-    status, auth, _ = run.api("GET", f"/api/storage-authorizations?account={sid}", t1)
+    status, auth, _ = run.api("GET", f"/api/v1/storage-authorizations?account={sid}", t1)
     run.check("custodian sees the Silicon's Briefcase access", status == 200 and auth["account"]["uuid"] == s1["uuid"],
               f"{status} {auth.get('briefcase', {}).get('status') if isinstance(auth, dict) else auth}")
-    status, body, _ = run.api("POST", f"/api/tts?account={sid}", t1, body={"text": "Not as the Silicon."}, idem=True)
+    status, body, _ = run.api("POST", f"/api/v1/tts?account={sid}", t1, body={"text": "Not as the Silicon."}, idem=True)
     run.check("custodian cannot run speech as the Silicon (?account on TTS is refused, not ignored)",
               status == 400 and why(body) == "speech_runs_as_yourself", f"{status} {why(body) or (body or {}).get('request_id')}")
-    status, body, _ = run.api("POST", "/api/storage-authorizations?account=" + sid, t1)
+    status, body, _ = run.api("POST", "/api/v1/storage-authorizations?account=" + sid, t1)
     run.check("custodian cannot give Briefcase access for the Silicon", status == 403, f"{status} {why(body)}")
 
     s1["waveform_token"] = silicon_token(run, sid)
-    status, body, _ = run.api("GET", f"/api/preferences?account={c1['id']}", s1["waveform_token"])
+    status, body, _ = run.api("GET", f"/api/v1/preferences?account={c1['id']}", s1["waveform_token"])
     run.check("the Silicon cannot select its custodian", status == 403 and why(body) == "not_custodian", f"{status} {why(body)}")
 
     for name, method, path, payload, expected in (
-        ("an outsider Carbon cannot list the Silicon's history", "GET", f"/api/jobs?account={sid}", None, 403),
-        ("…nor read its job by id", "GET", f"/api/jobs/{s1.get('tts_request_id')}", None, 404),
-        ("…nor read its preferences", "GET", f"/api/preferences?account={sid}", None, 403),
-        ("…nor save a provider key for it", "PUT", f"/api/provider-keys/openai?account={sid}", {"api_key": "sk-nope-123456"}, 403),
-        ("…nor revoke its Briefcase access", "DELETE", f"/api/storage-authorizations?account={sid}", None, 403),
-        ("…nor manage another Carbon", "GET", f"/api/jobs?account={c1['id']}", None, 403),
-        ("…nor read that Carbon's job", "GET", f"/api/jobs/{c1.get('tts_request_id')}", None, 404),
-        ("…nor download that Carbon's held audio", "GET", f"/api/audio/{c1.get('held_request_id')}", None, 404),
+        ("an outsider Carbon cannot list the Silicon's history", "GET", f"/api/v1/jobs?account={sid}", None, 403),
+        ("…nor read its job by id", "GET", f"/api/v1/jobs/{s1.get('tts_request_id')}", None, 404),
+        ("…nor read its preferences", "GET", f"/api/v1/preferences?account={sid}", None, 403),
+        ("…nor save a provider key for it", "PUT", f"/api/v1/provider-keys/openai?account={sid}", {"api_key": "sk-nope-123456"}, 403),
+        ("…nor revoke its Briefcase access", "DELETE", f"/api/v1/storage-authorizations?account={sid}", None, 403),
+        ("…nor manage another Carbon", "GET", f"/api/v1/jobs?account={c1['id']}", None, 403),
+        ("…nor read that Carbon's job", "GET", f"/api/v1/jobs/{c1.get('tts_request_id')}", None, 404),
+        ("…nor download that Carbon's held audio", "GET", f"/api/v1/audio/{c1.get('held_request_id')}", None, 404),
     ):
         status, body, _ = run.api(method, path, t2, body=payload)
         run.check(name, status == expected, f"{status} {why(body) if isinstance(body, dict) else ''}")
-    status, silicons, _ = run.api("GET", "/api/silicons", t2)
+    status, silicons, _ = run.api("GET", "/api/v1/silicons", t2)
     run.check("…and lists no Silicons", status == 200 and silicons.get("items") == [], f"{status} {silicons}")
-    status, target, _ = run.api("POST", "/api/stt/source-target", t2, body={})
+    status, target, _ = run.api("POST", "/api/v1/stt/source-target", t2, body={})
     run.check("known limit: an empty Waveform folder is not shown to Waveform (Briefcase lists an app's folder only "
               "through its files), answered exactly", status == 404 and why(target) == "briefcase_folder_not_found"
               and "waveform tts" in err(target).get("hint", ""), f"{status} {why(target)}")
-    status, tts, _ = run.api("POST", "/api/tts", t2, body={"text": "The second Carbon speaks for itself."}, idem=True)
+    status, tts, _ = run.api("POST", "/api/v1/tts", t2, body={"text": "The second Carbon speaks for itself."}, idem=True)
     run.check("the outsider uses Waveform for itself (its own drive)",
               status == 200 and f"/{c2['id']}/apps/waveform/" in str(tts.get("file_url")), f"{tts.get('file_url')}")
     c2["tts_file_url"] = tts.get("file_url")
-    status, target, _ = run.api("POST", "/api/stt/source-target", t2, body={})
+    status, target, _ = run.api("POST", "/api/v1/stt/source-target", t2, body={})
     run.check("…and once a file is in it, source-target names the folder", status == 200
               and target.get("folder_path") == "apps/waveform" and bool(target.get("folder_id")), f"{status} {target}")
     run.na("sharing with another Carbon by c: id, and unsharing",
@@ -554,26 +554,26 @@ def scenario_5(run: Run) -> None:
     c1, s1 = run.ids["c1"], run.ids["s1"]
     t1 = c1["waveform_token"]
     new_id = f"si:waveform-e2e-s1r-{run.n}"
-    status, body = run.accounts("POST", f"/me/silicons/{s1['uuid']}/id", bearer=c1["first_party_token"], body={"id": new_id})
+    status, body = run.accounts("POST", f"/v1/me/silicons/{s1['uuid']}/id", bearer=c1["first_party_token"], body={"id": new_id})
     run.check("the custodian changes the Silicon's id at Silicon Accounts", status == 200, f"{status} {why(body)}")
     shown = wait_for(lambda: any(i["uuid"] == s1["uuid"] and i["id"] == new_id
-                                 for i in (run.api("GET", "/api/silicons", t1)[1] or {}).get("items", [])), 40)
+                                 for i in (run.api("GET", "/api/v1/silicons", t1)[1] or {}).get("items", [])), 40)
     event_id, outcome = event_row(run, "account.id_changed", s1["uuid"])
     run.check("Waveform shows the new id (account.id_changed, signed and applied)", shown and outcome == "id_updated",
               f"event {event_id} outcome {outcome}")
     s1["old_id"], s1["id"], s1["id_event"] = s1["id"], new_id, event_id
-    status, deliveries = run.accounts("GET", "/apps/waveform/webhook/deliveries?limit=100", app="waveform")
+    status, deliveries = run.accounts("GET", "/v1/apps/waveform/webhook/deliveries?limit=100", app="waveform")
     delivery = next((d["id"] for d in (deliveries or {}).get("items", []) if d.get("event_id") == event_id), None)
-    status, replay = run.accounts("POST", "/apps/waveform/webhook/replay", app="waveform",
+    status, replay = run.accounts("POST", "/v1/apps/waveform/webhook/replay", app="waveform",
                                   body={"delivery_ids": [delivery]}, idem=True)
     detail = wait_for(lambda: (lambda d: d if d.get("manual_replays", 0) >= 1 and d.get("status") == "delivered"
                                          and len(d.get("attempts", [])) >= 2 else None)(
-        run.accounts("GET", f"/apps/waveform/webhook/deliveries/{delivery}", app="waveform")[1] or {}), 40)
+        run.accounts("GET", f"/v1/apps/waveform/webhook/deliveries/{delivery}", app="waveform")[1] or {}), 40)
     rows = run.sql(f"SELECT count(*) || '|' || min(outcome) FROM waveform_accounts_webhook_events WHERE event_id = '{event_id}'")
     run.check("Silicon Accounts replays the id change (same event_id): delivered again, recorded and applied once",
               status == 200 and delivery in (replay or {}).get("replayed", []) and detail and rows == "1|id_updated",
               f"replay {status} {(replay or {}).get('replayed')}, attempts {len((detail or {}).get('attempts', []))}, rows {rows}")
-    status, me, _ = run.api("GET", "/api/me", s1["waveform_token"])
+    status, me, _ = run.api("GET", "/api/v1/me", s1["waveform_token"])
     run.check("the Silicon's token issued before the change shows the new id too",
               status == 200 and me["account"]["id"] == new_id, f"{status} {(me or {}).get('account', {}).get('id')}")
 
@@ -594,11 +594,11 @@ def scenario_5(run: Run) -> None:
 
     # The Silicon removes Waveform's access.
     old = s1["waveform_token"]
-    status, _, _ = run.api("GET", "/api/me", old)
+    status, _, _ = run.api("GET", "/api/v1/me", old)
     code, out, errs = accounts_cli(run, accounts_home, "apps", "remove", "waveform", "--json")
     run.check("the Silicon removes Waveform's access (silicon-accounts apps remove waveform)", status == 200 and code == 0,
               f"before {status}, exit {code} {run.scrub(errs[-300:])}")
-    refused = wait_for(lambda: (lambda r: r if r[0] == 401 else None)(run.api("GET", "/api/me", old)), 40)
+    refused = wait_for(lambda: (lambda r: r if r[0] == 401 else None)(run.api("GET", "/api/v1/me", old)), 40)
     event_id, outcome = event_row(run, "membership.access_removed", s1["uuid"])
     run.check("its earlier Waveform token is refused afterwards (membership.access_removed applied)",
               refused and why(refused[1]) == "sign_in_ended" and outcome == "sign_ins_ended",
@@ -607,7 +607,7 @@ def scenario_5(run: Run) -> None:
     code2, out2, errs2, status_json = run.cli(home, "login", "status", "--json")
     run.check("…and the CLI's sign-in too: `waveform me` refused, `login status` not authenticated",
               code == 3 and code2 == 0 and status_json.get("authenticated") is False, f"exit {code} {status_json}")
-    status, auth, _ = run.api("GET", f"/api/storage-authorizations?account={new_id}", t1)
+    status, auth, _ = run.api("GET", f"/api/v1/storage-authorizations?account={new_id}", t1)
     run.check("Waveform's Briefcase access for the Silicon ended with it",
               status == 200 and auth["briefcase"]["status"] == "revoked", f"{status} {auth.get('briefcase') if isinstance(auth, dict) else auth}")
 
@@ -621,17 +621,17 @@ def scenario_5(run: Run) -> None:
                          ("an unsigned delivery is refused", {"signature": ""})):
         status, body = signed_delivery(run, forged, **kwargs)
         run.check(name, status == 401 and why(body) == "invalid_webhook_signature", f"{status} {why(body)}")
-    status, silicons, _ = run.api("GET", "/api/silicons", t1)
+    status, silicons, _ = run.api("GET", "/api/v1/silicons", t1)
     run.check("…and changed nothing", any(i["id"] == new_id for i in silicons["items"]), f"{[i['id'] for i in silicons['items']]}")
     replayed = dict(forged, event_id=s1["id_event"])
     replayed["data"] = dict(forged["data"], new_id=f"si:replayed-{run.n}")
     status, body = signed_delivery(run, replayed)
-    status2, silicons, _ = run.api("GET", "/api/silicons", t1)
+    status2, silicons, _ = run.api("GET", "/api/v1/silicons", t1)
     run.check("a correctly signed delivery reusing a processed event_id is ignored",
               status == 200 and body.get("duplicate") is True and any(i["id"] == new_id for i in silicons["items"]),
               f"{status} {body}")
     time.sleep(1.2)
-    status, me, _ = run.api("GET", "/api/me", silicon_token(run, new_id))
+    status, me, _ = run.api("GET", "/api/v1/me", silicon_token(run, new_id))
     run.check("signing in again after removing access works (a newer sign-in is accepted)",
               status == 200 and me["account"]["id"] == new_id, f"{status} {why(me)}")
     transfer_custodian(run)
@@ -641,31 +641,31 @@ def transfer_custodian(run: Run) -> None:
     """silicon.custodian_changed: the Silicon moves to the second Carbon, and so do the custodian's powers."""
     c1, s1, c2 = run.ids["c1"], run.ids["s1"], run.ids["c2"]
     c2["first_party_token"] = run.mint("carbon", "--email", c2["email"])["access_token"]
-    status, request = run.accounts("POST", f"/me/silicons/{s1['uuid']}/transfer", bearer=c1["first_party_token"],
+    status, request = run.accounts("POST", f"/v1/me/silicons/{s1['uuid']}/transfer", bearer=c1["first_party_token"],
                                    body={"to": c2["id"]})
     request_id = ((request or {}).get("request") or {}).get("id")
-    status2, accepted = run.accounts("POST", f"/me/custodian-requests/{request_id}/accept", bearer=c2["first_party_token"])
+    status2, accepted = run.accounts("POST", f"/v1/me/custodian-requests/{request_id}/accept", bearer=c2["first_party_token"])
     run.check("the custodian transfers the Silicon to the second Carbon, who accepts", status == 201 and status2 == 204,
               f"transfer {status} {why(request)}, accept {status2} {why(accepted)}")
     applied = wait_for(lambda: event_row(run, "silicon.custodian_changed", s1["uuid"])[1] == "custodian_updated", 40)
-    by_uuid = run.api("GET", f"/api/jobs?account={s1['uuid']}", c1["waveform_token"])
-    by_id = run.api("GET", f"/api/jobs?account={s1['id']}", c1["waveform_token"])
+    by_uuid = run.api("GET", f"/api/v1/jobs?account={s1['uuid']}", c1["waveform_token"])
+    by_id = run.api("GET", f"/api/v1/jobs?account={s1['id']}", c1["waveform_token"])
     run.check("silicon.custodian_changed applied: the former custodian can no longer manage the Silicon (by uuid or id)",
               applied and by_uuid[0] == 403 and by_id[0] == 403,
               f"event applied {bool(applied)}, by uuid {by_uuid[0]} {why(by_uuid[1])}, by id {by_id[0]}")
-    status, silicons, _ = run.api("GET", "/api/silicons", c2["waveform_token"])
-    status2, jobs, _ = run.api("GET", f"/api/jobs?account={s1['id']}", c2["waveform_token"])
+    status, silicons, _ = run.api("GET", "/api/v1/silicons", c2["waveform_token"])
+    status2, jobs, _ = run.api("GET", f"/api/v1/jobs?account={s1['id']}", c2["waveform_token"])
     run.check("…and the new custodian lists it and reads its history",
               status == 200 and any(i["uuid"] == s1["uuid"] for i in silicons["items"]) and status2 == 200
               and jobs["account"]["uuid"] == s1["uuid"], f"{status}/{status2}")
-    status, me, _ = run.api("GET", "/api/me", silicon_token(run, s1["id"]))
+    status, me, _ = run.api("GET", "/api/v1/me", silicon_token(run, s1["id"]))
     run.check("…and the Silicon's /me names its new custodian",
               status == 200 and (me["account"].get("custodian") or {}).get("uuid") == c2["uuid"],
               f"{(me or {}).get('account', {}).get('custodian') if isinstance(me, dict) else me}")
 
 
 def issue_proof(run: Run, app: str, subject: str, receiving: str, scopes: list[str]) -> dict:
-    status, proof = run.accounts("POST", "/proofs/user-verification", app=app, idem=True,
+    status, proof = run.accounts("POST", "/v1/proofs/user-verification", app=app, idem=True,
                                  body={"subject_token": subject, "receiving_app": receiving, "scopes": scopes})
     if status not in (200, 201):
         raise RuntimeError(f"{app} could not issue a proof for {receiving}: {status} {why(proof)}")
@@ -685,12 +685,12 @@ def scenario_6(run: Run) -> None:
     interface = run.mint("app-signin", "--app", "interface", "--email", c1["email"], "--redirect",
                          f"{fake}/interface/callback", "--exchange")["tokens"]["access_token"]
     both = issue_proof(run, "interface", interface, "waveform", ["waveform.tts", "waveform.stt"])
-    status, tts, _ = run.api("POST", "/api/tts", proof=both["proof_token"], body={"text": "Spoken for an app."}, idem=True)
+    status, tts, _ = run.api("POST", "/api/v1/tts", proof=both["proof_token"], body={"text": "Spoken for an app."}, idem=True)
     run.check("receiver: an interface proof runs TTS for the Carbon (audio held: delegated call)",
               status == 200 and tts["storage"].get("reason") == "delegated_call" and tts.get("audio_url"),
               f"{status} {(tts or {}).get('storage') if isinstance(tts, dict) else why(tts)}")
     rid = (tts or {}).get("request_id")
-    status, audio, headers = run.api("GET", f"/api/audio/{rid}", proof=both["proof_token"], raw=True)
+    status, audio, headers = run.api("GET", f"/api/v1/audio/{rid}", proof=both["proof_token"], raw=True)
     run.check("…the app downloads that MP3 with the same proof",
               status == 200 and headers.get("content-type", "").startswith("audio/mpeg") and len(audio) > 1000,
               f"{status} {len(audio)} bytes")
@@ -704,39 +704,39 @@ def scenario_6(run: Run) -> None:
               code == 0 and (spoken or {}).get("storage", {}).get("reason") == "delegated_call" and not any(empty.iterdir()),
               f"exit {code} {(spoken or {}).get('storage') or errs[-200:]}")
     proof_file.unlink()
-    status, jobs, _ = run.api("GET", "/api/jobs?limit=20", t1)
+    status, jobs, _ = run.api("GET", "/api/v1/jobs?limit=20", t1)
     run.check("…and the Carbon's history records the issuing app",
               any(job["id"] == rid and job.get("issuing_app") == "interface" for job in jobs.get("items", [])), f"{status}")
-    status, stt, _ = run.api("POST", "/api/stt", proof=both["proof_token"], body={"file_url": c1["tts_file_url"]}, idem=True)
+    status, stt, _ = run.api("POST", "/api/v1/stt", proof=both["proof_token"], body={"file_url": c1["tts_file_url"]}, idem=True)
     run.check("receiver: STT for an app uses the Briefcase access the account gave Waveform",
               status == 200 and "STT worked" in str(stt.get("transcript")), f"{status} {why(stt)}")
     other = issue_proof(run, "interface", interface, "briefcase", ["briefcase.files.read"])
-    status, body, _ = run.api("POST", "/api/tts", proof=other["proof_token"], body={"text": "x"}, idem=True)
+    status, body, _ = run.api("POST", "/api/v1/tts", proof=other["proof_token"], body={"text": "x"}, idem=True)
     run.check("a proof for another receiving app is refused", status == 401 and why(body) == "invalid_proof", f"{status} {why(body)}")
     stt_only = issue_proof(run, "interface", interface, "waveform", ["waveform.stt"])
-    status, body, _ = run.api("POST", "/api/tts", proof=stt_only["proof_token"], body={"text": "x"}, idem=True)
+    status, body, _ = run.api("POST", "/api/v1/tts", proof=stt_only["proof_token"], body={"text": "x"}, idem=True)
     run.check("a proof without waveform.tts is refused on TTS", status == 403 and why(body) == "proof_scope_missing", f"{status} {why(body)}")
-    status, body, _ = run.api("GET", "/api/me", proof=stt_only["proof_token"])
+    status, body, _ = run.api("GET", "/api/v1/me", proof=stt_only["proof_token"])
     run.check("a proof is refused on a route that takes only the account's own token",
               status in (401, 403) and why(body) == "proof_not_accepted", f"{status} {why(body)}")
-    status, revoked = run.accounts("POST", "/proofs/revoke", app="interface", body={"proof_id": both["proof_id"]})
-    status2, body, _ = run.api("POST", "/api/tts", proof=both["proof_token"], body={"text": "x"}, idem=True)
+    status, revoked = run.accounts("POST", "/v1/proofs/revoke", app="interface", body={"proof_id": both["proof_id"]})
+    status2, body, _ = run.api("POST", "/api/v1/tts", proof=both["proof_token"], body={"text": "x"}, idem=True)
     run.check("a revoked proof is refused", status == 204 and status2 == 401 and why(body) == "invalid_proof",
               f"revoke {status}, then {status2} {why(body)}")
     dm = run.mint("app-signin", "--app", "dm", "--email", c2["email"], "--redirect", f"{fake}/dm/callback",
                   "--exchange")["tokens"]["access_token"]
     from_dm = issue_proof(run, "dm", dm, "waveform", ["waveform.tts", "waveform.stt"])
-    status, body, _ = run.api("POST", "/api/tts", proof=from_dm["proof_token"], body={"text": "x"}, idem=True)
+    status, body, _ = run.api("POST", "/api/v1/tts", proof=from_dm["proof_token"], body={"text": "x"}, idem=True)
     run.check("an issuer not allowed for waveform.tts (dm) is refused", status == 403 and why(body) == "proof_issuer_not_allowed",
               f"{status} {why(body)}")
-    status, stt, _ = run.api("POST", "/api/stt", proof=from_dm["proof_token"], body={"file_url": c2["tts_file_url"]}, idem=True)
+    status, stt, _ = run.api("POST", "/api/v1/stt", proof=from_dm["proof_token"], body={"file_url": c2["tts_file_url"]}, idem=True)
     run.check("…while dm is allowed for waveform.stt (transcribes the second Carbon's own file)",
               status == 200 and "STT worked" in str(stt.get("transcript")), f"{status} {why(stt)}")
 
     # Waveform as the issuing app.
     calls = run.stub_calls()
     accepted = [c for c in calls if c.get("outcome") == "accepted"]
-    refused = [c for c in calls if c.get("route", "").startswith("/api/obo") and c.get("outcome") not in ("accepted",)
+    refused = [c for c in calls if c.get("route", "").startswith("/api/v1/obo") and c.get("outcome") not in ("accepted",)
                and not str(c.get("outcome")).startswith("injected")]
     run.check("issuer: every proof Waveform sent Briefcase verified at Silicon Accounts with Briefcase's credentials",
               accepted and all(c["valid"] and c["issuing_app"] == "waveform" and c["receiving_app"] == "briefcase"
@@ -746,7 +746,7 @@ def scenario_6(run: Run) -> None:
     before = run.sql(f"SELECT proof_id || '|' || token_expires_at FROM waveform_storage_proofs WHERE storage_actor_id = '{key}'")
     digests = {c.get("proof_digest") for c in calls if c.get("user_uuid") == c1["uuid"]}
     run.sql(f"UPDATE waveform_storage_proofs SET token_expires_at = now() + interval '30 seconds' WHERE storage_actor_id = '{key}'")
-    status, tts, _ = run.api("POST", "/api/tts", t1, body={"text": "Spoken with a refreshed proof."}, idem=True)
+    status, tts, _ = run.api("POST", "/api/v1/tts", t1, body={"text": "Spoken with a refreshed proof."}, idem=True)
     after = run.sql(f"SELECT proof_id || '|' || token_expires_at || '|' || (token_expires_at > now() + interval '25 minutes')::text "
                     f"FROM waveform_storage_proofs WHERE storage_actor_id = '{key}'")
     fresh = [c for c in run.stub_calls() if c.get("user_uuid") == c1["uuid"] and c.get("proof_digest") not in digests
@@ -756,26 +756,26 @@ def scenario_6(run: Run) -> None:
               and after.endswith("|true") and fresh and all(c["proof_id"] == before.split("|")[0] for c in fresh),
               f"{before} -> {after}; {len(fresh)} call(s) with the new token")
     run.stub("POST", "/_stub/fail", {"count": 1, "status": 503})
-    status, held, _ = run.api("POST", "/api/tts", t1, body={"text": "Briefcase is down."}, idem=True)
-    status2, audio, headers = run.api("GET", f"/api/audio/{(held or {}).get('request_id')}", t1, raw=True)
-    status3, _, _ = run.api("GET", f"/api/audio/{(held or {}).get('request_id')}", c2["waveform_token"], raw=True)
+    status, held, _ = run.api("POST", "/api/v1/tts", t1, body={"text": "Briefcase is down."}, idem=True)
+    status2, audio, headers = run.api("GET", f"/api/v1/audio/{(held or {}).get('request_id')}", t1, raw=True)
+    status3, _, _ = run.api("GET", f"/api/v1/audio/{(held or {}).get('request_id')}", c2["waveform_token"], raw=True)
     run.check("Briefcase down: speech completes, held with briefcase_unavailable, served to its owner only",
               status == 200 and held["storage"].get("reason") == "briefcase_unavailable" and status2 == 200
               and headers.get("content-type", "").startswith("audio/mpeg") and status3 == 404,
               f"{held.get('storage', {}).get('reason') if isinstance(held, dict) else held}, owner {status2}, other {status3}")
-    status, tts, _ = run.api("POST", "/api/tts", t1, body={"text": "Briefcase is back."}, idem=True)
+    status, tts, _ = run.api("POST", "/api/v1/tts", t1, body={"text": "Briefcase is back."}, idem=True)
     run.check("…and the next speech lands in Briefcase again", status == 200 and tts["storage"]["status"] == "stored",
               f"{tts.get('storage') if isinstance(tts, dict) else tts}")
-    status, auth, _ = run.api("GET", "/api/storage-authorizations", t1)
+    status, auth, _ = run.api("GET", "/api/v1/storage-authorizations", t1)
     proof_id = (auth or {}).get("briefcase", {}).get("proof_id")
-    status, body = run.accounts("DELETE", f"/me/proofs/{proof_id}", bearer=c1["first_party_token"])
-    status2, tts, _ = run.api("POST", "/api/tts", t1, body={"text": "After the account revoked the proof."}, idem=True)
-    status3, auth, _ = run.api("GET", "/api/storage-authorizations", t1)
+    status, body = run.accounts("DELETE", f"/v1/me/proofs/{proof_id}", bearer=c1["first_party_token"])
+    status2, tts, _ = run.api("POST", "/api/v1/tts", t1, body={"text": "After the account revoked the proof."}, idem=True)
+    status3, auth, _ = run.api("GET", "/api/v1/storage-authorizations", t1)
     run.check("the account revokes Waveform's proof at Silicon Accounts: speech is held and Waveform does not re-issue it",
               status == 204 and tts["storage"].get("reason") == "storage_not_authorized" and auth["briefcase"]["status"] == "revoked",
               f"revoke {status}, storage {tts.get('storage', {}).get('reason')}, access {auth['briefcase'].get('status')}/{auth['briefcase'].get('revoked_reason')}")
-    status, auth, _ = run.api("POST", "/api/storage-authorizations", t1)
-    status2, tts, _ = run.api("POST", "/api/tts", t1, body={"text": "Approved again."}, idem=True)
+    status, auth, _ = run.api("POST", "/api/v1/storage-authorizations", t1)
+    status2, tts, _ = run.api("POST", "/api/v1/tts", t1, body={"text": "Approved again."}, idem=True)
     run.check("…until the account approves again", status == 201 and tts["storage"]["status"] == "stored",
               f"{status} {tts.get('storage') if isinstance(tts, dict) else tts}")
 
@@ -841,7 +841,7 @@ def scenario_8(run: Run) -> None:
     after = dev.alive(dev.API_PID)
     run.check("the API restarts (new process, healthy)", restart.returncode == 0 and after and after != before,
               f"pid {before} -> {after}")
-    status, me, _ = run.api("GET", "/api/me", c1["waveform_token"])
+    status, me, _ = run.api("GET", "/api/v1/me", c1["waveform_token"])
     run.check("the Carbon's access token from before the restart still works (stateless JWT)",
               status == 200 and me["account"]["uuid"] == c1["uuid"], f"{status}")
     code, out, errs, me = run.cli(Path(c1["cli_home"]), "me", "--json")
@@ -853,7 +853,7 @@ def scenario_8(run: Run) -> None:
     status, body = signed_delivery(run, replayed)
     run.check("webhook dedupe survived the restart (a processed event_id is still ignored)",
               status == 200 and body.get("duplicate") is True, f"{status} {body}")
-    status, tts, _ = run.api("POST", "/api/tts", c1["waveform_token"], body={"text": "After the restart."}, idem=True)
+    status, tts, _ = run.api("POST", "/api/v1/tts", c1["waveform_token"], body={"text": "After the restart."}, idem=True)
     run.check("the stored Briefcase proof still decrypts and works after the restart",
               status == 200 and tts["storage"]["status"] == "stored", f"{tts.get('storage') if isinstance(tts, dict) else tts}")
     delivered, detail = dev.ping_delivered(run.config)

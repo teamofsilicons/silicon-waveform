@@ -1,5 +1,5 @@
 //! Provider-free preparation of the account's Waveform folder in Briefcase,
-//! where a caller puts STT source audio before calling `/api/stt`.
+//! where a caller puts STT source audio before calling `/api/v1/stt`.
 
 use std::sync::Arc;
 

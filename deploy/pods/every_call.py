@@ -31,17 +31,17 @@ def key():
 
 
 def health():
-    for route in ("/healthz", "/readyz", "/health/live", "/health/ready", "/api/capabilities"):
+    for route in ("/healthz", "/readyz", "/health/live", "/health/ready", "/api/v1/capabilities"):
         t("GET", route, 200, "anybody")
-    t("GET", "/api/accounts", 200, "anybody learns where to sign in")
-    for route in ("/api/contracts", "/api/contracts"):
+    t("GET", "/api/v1/accounts", 200, "anybody learns where to sign in")
+    for route in ("/api/v1/contracts", "/api/v1/contracts"):
         t("GET", route, 200, "anybody")
-    sure(call(1, "GET", "/api/nothing").status == 404)
-    sure(call(1, "DELETE", "/api/tts").status == 405)
+    sure(call(1, "GET", "/api/v1/nothing").status == 404)
+    sure(call(1, "DELETE", "/api/v1/tts").status == 405)
 
 
 def sign_in():
-    for route in ("/api/me", "/api/auth/me"):
+    for route in ("/api/v1/me", "/api/v1/auth/me"):
         me = t("GET", route, 200, "signed in", ada).body["account"]
         sure(me["uuid"] == "U20" and me["id"] == "c:user-20" and me["display_name"] == "Account U20", me)
         check(me["pfp_url"] == "http://accounts.localhost:9589/v1/photos/U20?v=3", "an old photo link is shown with today's address", me)
@@ -51,15 +51,15 @@ def sign_in():
         t("GET", route, 401, "with a sign-in that ended", signed_in(20, "&age=7200"))
         t("GET", route, 401, "with a changed sign-in", ada[:-6] + "AAAAAA")
         t("GET", route, 403, "with another app's proof, which is for speech only", by_proof(20))
-    sure(t("GET", "/api/me", 200, "a Silicon", robot).body["account"]["custodian"]["uuid"] == "U20")
-    until(lambda: call(1, "GET", "/api/silicons", ada).body.get("items") or call(1, "GET", "/api/silicons", ada).body.get("silicons"), 15, "the Silicon shows up")
-    sure("S20" in t("GET", "/api/silicons", 200, "signed in", ada).raw.decode())
-    sure("S20" not in t("GET", "/api/silicons", 200, "somebody else sees only their own", bob).raw.decode())
-    t("GET", "/api/silicons", 401, "without sign-in")
+    sure(t("GET", "/api/v1/me", 200, "a Silicon", robot).body["account"]["custodian"]["uuid"] == "U20")
+    until(lambda: call(1, "GET", "/api/v1/silicons", ada).body.get("items") or call(1, "GET", "/api/v1/silicons", ada).body.get("silicons"), 15, "the Silicon shows up")
+    sure("S20" in t("GET", "/api/v1/silicons", 200, "signed in", ada).raw.decode())
+    sure("S20" not in t("GET", "/api/v1/silicons", 200, "somebody else sees only their own", bob).raw.decode())
+    t("GET", "/api/v1/silicons", 401, "without sign-in")
 
 
 def speech():
-    route = "/api/tts"
+    route = "/api/v1/tts"
     text, mine = {"text": "Hello"}, key()
     first = t("POST", route, 200, "signed in", ada, text, mine).body
     made["own"] = first["request_id"]
@@ -84,17 +84,17 @@ def speech():
     interface = by_proof(20)
     held = t("POST", route, 200, "another app with a proof", interface, text, key()).body
     made["by_app"] = held["request_id"]
-    route, one = "/api/audio/{request_id}", {"request_id": held["request_id"]}
+    route, one = "/api/v1/audio/{request_id}", {"request_id": held["request_id"]}
     audio = t("GET", route, 200, "the app that asked", interface, **one)
     sure(audio.headers["content-type"] == "audio/mpeg" and len(audio.raw) > 1000, audio)
     t("GET", route, 401, "without sign-in", **one)
     t("GET", route, 404, "somebody else", bob, **one)
     t("GET", route, 404, "somebody else's proof", by_proof(21), **one)
     t("GET", route, 404, "a request that never was", interface, request_id=key())
-    wrong = call(1, "GET", "/api/audio/nonsense", interface)
+    wrong = call(1, "GET", "/api/v1/audio/nonsense", interface)
     check(wrong.status in (400, 404), f"GET    {route}: no id at all ({wrong.status})", wrong)
 
-    route = "/api/stt"
+    route = "/api/v1/stt"
     own, foreign, mine = briefcase_file(20, audio.raw), briefcase_file(21, audio.raw), key()
     written = t("POST", route, 200, "signed in", ada, {"file_url": own}, mine).body
     sure(written["transcript"], written)
@@ -110,7 +110,7 @@ def speech():
         answer = call(next(copies), "POST", route, ada, wrong, key())
         check(answer.status in (400, 403, 422), f"POST   {route}: {what} ({answer.status})", answer)
 
-    route = "/api/stt/source-target"
+    route = "/api/v1/stt/source-target"
     target = t("POST", route, 200, "signed in", ada, {}).body
     sure(target["folder_path"] == "apps/waveform", target)
     t("POST", route, 401, "without sign-in", None, {})
@@ -121,7 +121,7 @@ def speech():
 
 def history():
     own, by_app = made["own"], made["by_app"]
-    route = "/api/jobs"
+    route = "/api/v1/jobs"
     items = t("GET", route, 200, "signed in", ada).body["items"]
     sure({own, by_app} <= {item["id"] for item in items}, items)
     sure(next(item for item in items if item["id"] == by_app)["issuing_app"] == "interface", items)
@@ -136,12 +136,12 @@ def history():
         t("GET", route, 400, "wrong input", ada, query=query)
     accounts(route)
 
-    route = "/api/jobs/{job_id}"
+    route = "/api/v1/jobs/{job_id}"
     sure(t("GET", route, 200, "signed in", ada, job_id=own).body["id"] == own)
     t("GET", route, 404, "somebody else", bob, job_id=own)
     t("GET", route, 401, "without sign-in", job_id=own)
     t("GET", route, 404, "a job that never was", ada, job_id=key())
-    wrong = call(1, "GET", "/api/jobs/nonsense", ada)
+    wrong = call(1, "GET", "/api/v1/jobs/nonsense", ada)
     check(wrong.status in (400, 404), f"GET    {route}: no id at all ({wrong.status})", wrong)
 
 
@@ -154,7 +154,7 @@ def accounts(route, method="GET", body=None, good=200):
 
 
 def settings():
-    route = "/api/preferences"
+    route = "/api/v1/preferences"
     t("GET", route, 200, "signed in", ada)
     t("GET", route, 401, "without sign-in")
     accounts(route)
@@ -169,9 +169,9 @@ def settings():
     wrong = call(1, "PATCH", route, ada, {"extra": 1})
     check(wrong.status in (400, 422), f"PATCH  {route}: an unknown field ({wrong.status})", wrong)
 
-    t("GET", "/api/voice-profiles", 200, "signed in", ada)
+    t("GET", "/api/v1/voice-profiles", 200, "signed in", ada)
 
-    route, one, secret = "/api/provider-keys", "/api/provider-keys/{provider}", {"api_key": "made-up-key-for-this-test"}
+    route, one, secret = "/api/v1/provider-keys", "/api/v1/provider-keys/{provider}", {"api_key": "made-up-key-for-this-test"}
     t("PUT", one, 204, "signed in", ada, secret, provider="openai")
     listed = t("GET", route, 200, "signed in", ada)
     check("openai" in listed.raw.decode() and secret["api_key"] not in listed.raw.decode(), "a saved key is never shown", listed)
@@ -181,15 +181,15 @@ def settings():
     t("PUT", one, 403, "for somebody else", bob, secret, query="?account=c:user-20", provider="openai")
     t("PUT", one, 204, "for one's own Silicon", ada, secret, query="?account=S20", provider="gemini")
     t("PUT", one, 400, "an empty key", ada, {"api_key": ""}, provider="openai")
-    wrong = call(1, "PUT", "/api/provider-keys/nobody", ada, secret)
+    wrong = call(1, "PUT", "/api/v1/provider-keys/nobody", ada, secret)
     check(wrong.status in (400, 404), f"PUT    {one}: an unknown provider ({wrong.status})", wrong)
     t("DELETE", one, 401, "without sign-in", provider="openai")
     t("DELETE", one, 403, "for somebody else", bob, query="?account=c:user-20", provider="openai")
     t("DELETE", one, 204, "signed in", ada, provider="openai")
-    wrong = call(1, "DELETE", "/api/provider-keys/nobody", ada)
+    wrong = call(1, "DELETE", "/api/v1/provider-keys/nobody", ada)
     check(wrong.status in (400, 404), f"DELETE {one}: an unknown provider ({wrong.status})", wrong)
 
-    route = "/api/storage-authorizations"
+    route = "/api/v1/storage-authorizations"
     t("POST", route, 201, "signed in", ada)
     t("POST", route, 401, "without sign-in")
     t("POST", route, 403, "for one's Silicon, which has to do it itself", ada, query="?account=S20")
@@ -203,13 +203,13 @@ def settings():
     accounts(route, "DELETE")
     t("DELETE", route, 200, "signed in", ada)
     sure(t("GET", route, 200, "it is gone", ada).body["briefcase"]["status"] == "revoked")
-    held = t("POST", "/api/tts", 200, "without Briefcase, Waveform keeps the audio itself", ada, {"text": "Hello"}, key()).body
+    held = t("POST", "/api/v1/tts", 200, "without Briefcase, Waveform keeps the audio itself", ada, {"text": "Hello"}, key()).body
     sure(held["storage"]["status"] == "held", held)
-    t("GET", "/api/audio/{request_id}", 200, "and serves it", ada, request_id=held["request_id"])
+    t("GET", "/api/v1/audio/{request_id}", 200, "and serves it", ada, request_id=held["request_id"])
 
 
 def reports():
-    route, mine, before = "/api/reports", key(), len(mails())
+    route, mine, before = "/api/v1/reports", key(), len(mails())
     report = {"message": "Something is wrong", "client_version": "test"}
     first = t("POST", route, 202, "signed in", ada, report, mine).body
     sure(t("POST", route, 202, "the same again is the same report", ada, report, mine).body["id"] == first["id"])
@@ -235,7 +235,7 @@ def events():
         return answer
 
     def name():
-        return call(next(copies), "GET", "/api/me", bob).body["account"]
+        return call(next(copies), "GET", "/api/v1/me", bob).body["account"]
 
     now = time.time()
     profile = {"uuid": "U21", "membership_id": "waveform:U21", "changed": ["display_name"],
@@ -257,11 +257,11 @@ def events():
     refused = call(1, "POST", route, None, {"type": "account.updated"})
     check(refused.status in (400, 401), f"POST   {route}: not signed ({refused.status})", refused)
     told(200, "an old sign-out", "membership.signed_out", {"uuid": "U21", "membership_id": "waveform:U21", "reason": "signed_out"}, happened=now - 3600)
-    check(call(2, "GET", "/api/me", bob).status == 200, "        leaves a newer sign-in alone")
+    check(call(2, "GET", "/api/v1/me", bob).status == 200, "        leaves a newer sign-in alone")
     moved = {"uuid": "S20", "membership_id": "waveform:S20", "from": {"uuid": "U20", "id": "c:user-20"}, "to": {"uuid": "U22", "id": "c:user-22"}}
     told(200, "a Silicon gets another custodian", "silicon.custodian_changed", moved)
     told(200, "somebody signs out", "membership.signed_out", {"uuid": "U21", "membership_id": "waveform:U21", "reason": "signed_out"}, happened=now + 1)
-    check(call(2, "GET", "/api/me", bob).status == 401, "        and is out")
+    check(call(2, "GET", "/api/v1/me", bob).status == 401, "        and is out")
 
 
 def retired():

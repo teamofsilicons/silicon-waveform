@@ -594,7 +594,7 @@ impl SignIn {
         self
     }
 
-    /// `POST /device/authorize`: starts a Carbon's device sign-in. Show the user code and
+    /// `POST /v1/device/authorize`: starts a Carbon's device sign-in. Show the user code and
     /// [`DeviceCode::browser_url`], then call [`SignIn::wait_for_device`].
     ///
     /// # Errors
@@ -768,7 +768,7 @@ impl SignIn {
         Tokens::from_response(response, now())
     }
 
-    /// Ends the sign-in at Silicon Accounts (`POST /oauth/revoke` with `client_id` alone).
+    /// Ends the sign-in at Silicon Accounts (`POST /v1/oauth/revoke` with `client_id` alone).
     /// Unknown or already revoked tokens succeed (RFC 7009).
     ///
     /// # Errors
