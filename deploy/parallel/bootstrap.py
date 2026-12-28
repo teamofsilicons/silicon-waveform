@@ -27,8 +27,8 @@ user=app+'-accounts'
 try:pwd.getpwnam(user)
 except KeyError:run(['useradd','--system','--home-dir',str(data),'--shell','/sbin/nologin',user])
 u=pwd.getpwnam(user);os.chown(data,u.pw_uid,u.pw_gid)
-env={'ACCOUNTS_URL':'https://accounts.teamofsilicons.com'}
-web={'NODE_ENV':'production','APP_ID':app,'APP_SECRET':secret['app_secret'],'SESSION_SECRET':secret['session_secret'],'ACCOUNTS_URL':env['ACCOUNTS_URL'],'APP_API_URL':'https://api.'+app+'.teamofsilicons.com','PUBLIC_URL':'https://'+app+'.teamofsilicons.com'}
+env={'SILICON_ACCOUNTS_BACKEND_URL':'https://backend.accounts.teamofsilicons.com'}
+web={'NODE_ENV':'production','APP_ID':app,'APP_SECRET':secret['app_secret'],'SESSION_SECRET':secret['session_secret'],'SILICON_ACCOUNTS_BACKEND_URL':env['SILICON_ACCOUNTS_BACKEND_URL'],'APP_API_URL':'https://api.'+app+'.teamofsilicons.com','PUBLIC_URL':'https://'+app+'.teamofsilicons.com'}
 if app=='mcport':
  key=bytes.fromhex(secret['master_key']);assert len(key)==32
  (data/'master.key').write_bytes(key);(data/'master.key').chmod(0o600);os.chown(data/'master.key',u.pw_uid,u.pw_gid)
