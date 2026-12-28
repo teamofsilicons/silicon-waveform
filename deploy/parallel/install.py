@@ -13,7 +13,7 @@ v=dict(x.split('=',1) for x in shlex.split((config/'runtime.env').read_text()))
 class NoRedirect(urllib.request.HTTPRedirectHandler):
  def redirect_request(self,*args):return None
 opener=urllib.request.build_opener(NoRedirect());basic=base64.b64encode((app+':'+v[app.upper()+'_APP_SECRET']).encode()).decode()
-request=urllib.request.Request('https://accounts.teamofsilicons.com/oauth/introspect',data=urllib.parse.urlencode({'token':app+'-parallel-deploy-preflight'}).encode(),headers={'Authorization':'Basic '+basic,'Content-Type':'application/x-www-form-urlencoded'})
+request=urllib.request.Request(v['SILICON_ACCOUNTS_BACKEND_URL'].rstrip('/')+'/v1/oauth/introspect',data=urllib.parse.urlencode({'token':app+'-parallel-deploy-preflight'}).encode(),headers={'Authorization':'Basic '+basic,'Content-Type':'application/x-www-form-urlencoded'})
 with opener.open(request,timeout=25) as r:assert json.load(r)=={'active':False}
 s=importlib.util.spec_from_file_location('validated_installer',a.validator);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
 if app=='waveform':
