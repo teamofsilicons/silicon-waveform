@@ -185,7 +185,7 @@ class AccountsPreflightTests(unittest.TestCase):
             env = f"SILICON_ACCOUNTS_BACKEND_URL=http://127.0.0.1:{server.server_port}\nWAVEFORM_APP_SECRET=private\n".encode()
             with self.assertRaisesRegex(RuntimeError, "302"):
                 upgrade.accounts_preflight(env)
-            self.assertEqual(paths, ["/oauth/introspect"])
+            self.assertEqual(paths, ["/v1/oauth/introspect"])
         finally:
             server.shutdown()
             server.server_close()
@@ -197,7 +197,7 @@ class AccountsPreflightTests(unittest.TestCase):
         with patch.object(upgrade, "accounts_open", return_value=FakeResponse(200, b'{"active":false}')) as call:
             upgrade.accounts_preflight(self.ENV)
         request = call.call_args.args[0]
-        self.assertEqual(request.full_url, "https://backend.accounts.example/oauth/introspect")
+        self.assertEqual(request.full_url, "https://backend.accounts.example/v1/oauth/introspect")
         self.assertEqual(request.get_header("Authorization"),
                          "Basic " + base64.b64encode(b"waveform:sa_app_s3cret").decode())
         self.assertNotIn(b"sa_app_s3cret", request.data)

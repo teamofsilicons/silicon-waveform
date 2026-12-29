@@ -28,7 +28,7 @@ try:pwd.getpwnam(user)
 except KeyError:run(['useradd','--system','--home-dir',str(data),'--shell','/sbin/nologin',user])
 u=pwd.getpwnam(user);os.chown(data,u.pw_uid,u.pw_gid)
 env={'ACCOUNTS_URL':'https://accounts.teamofsilicons.com'}
-web={'NODE_ENV':'production','APP_ID':app,'APP_SECRET':secret['app_secret'],'SESSION_SECRET':secret['session_secret'],'ACCOUNTS_URL':env['ACCOUNTS_URL'],'APP_API_URL':'https://backend.'+app+'.teamofsilicons.com','PUBLIC_URL':'https://'+app+'.teamofsilicons.com'}
+web={'NODE_ENV':'production','APP_ID':app,'APP_SECRET':secret['app_secret'],'SESSION_SECRET':secret['session_secret'],'ACCOUNTS_URL':env['ACCOUNTS_URL'],'APP_API_URL':'https://api.'+app+'.teamofsilicons.com','PUBLIC_URL':'https://'+app+'.teamofsilicons.com'}
 if app=='mcport':
  key=bytes.fromhex(secret['master_key']);assert len(key)==32
  (data/'master.key').write_bytes(key);(data/'master.key').chmod(0o600);os.chown(data/'master.key',u.pw_uid,u.pw_gid)
@@ -38,7 +38,7 @@ else:
  old=envread('/etc/waveform/native.env');providers=('WAVEFORM_GEMINI_','WAVEFORM_ELEVENLABS_','WAVEFORM_OPENAI_','WAVEFORM_DEEPGRAM_')
  env.update({k:v for k,v in old.items() if k.startswith(providers)})
  assert all(env.get('WAVEFORM_'+x+'_API_KEY') for x in ['GEMINI','ELEVENLABS','OPENAI','DEEPGRAM'])
- env.update({'WAVEFORM_ENVIRONMENT':'production','WAVEFORM_BIND_ADDR':bind+':'+str(port),'WAVEFORM_APP_ID':app,'WAVEFORM_APP_SECRET':secret['app_secret'],'WAVEFORM_ACCOUNTS_WEBHOOK_SECRET':secret['webhook_secret'],'WAVEFORM_ENCRYPTION_KEY':secret['encryption_key'],'WAVEFORM_IDEMPOTENCY_DIGEST_KEY':secret['idempotency_digest_key'],'WAVEFORM_PUBLIC_URL':web['APP_API_URL'],'WAVEFORM_BRIEFCASE_BASE_URL':'https://backend.briefcase.teamofsilicons.com','WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN':'https://briefcase.teamofsilicons.com','WAVEFORM_BRIEFCASE_APP_ID':'briefcase','WAVEFORM_BRIEFCASE_APP_FOLDER':'apps/waveform','WAVEFORM_REQUIRE_FULL_PROVIDER_CHAIN':'true','WAVEFORM_LOG_JSON':'true','WAVEFORM_MAX_IN_FLIGHT':'8','WAVEFORM_DATABASE_MAX_CONNECTIONS':'8','WAVEFORM_DATABASE_MIN_CONNECTIONS':'1','WAVEFORM_FFMPEG_PATH':str(prefix/'current/bin/ffmpeg'),'WAVEFORM_SPEECH_FIXTURES':'false'})
+ env.update({'WAVEFORM_ENVIRONMENT':'production','WAVEFORM_BIND_ADDR':bind+':'+str(port),'WAVEFORM_APP_ID':app,'WAVEFORM_APP_SECRET':secret['app_secret'],'WAVEFORM_ACCOUNTS_WEBHOOK_SECRET':secret['webhook_secret'],'WAVEFORM_ENCRYPTION_KEY':secret['encryption_key'],'WAVEFORM_IDEMPOTENCY_DIGEST_KEY':secret['idempotency_digest_key'],'WAVEFORM_PUBLIC_URL':web['APP_API_URL'],'WAVEFORM_BRIEFCASE_BASE_URL':'https://api.briefcase.teamofsilicons.com','WAVEFORM_BRIEFCASE_PERMANENT_ORIGIN':'https://briefcase.teamofsilicons.com','WAVEFORM_BRIEFCASE_APP_ID':'briefcase','WAVEFORM_BRIEFCASE_APP_FOLDER':'apps/waveform','WAVEFORM_REQUIRE_FULL_PROVIDER_CHAIN':'true','WAVEFORM_LOG_JSON':'true','WAVEFORM_MAX_IN_FLIGHT':'8','WAVEFORM_DATABASE_MAX_CONNECTIONS':'8','WAVEFORM_DATABASE_MIN_CONNECTIONS':'1','WAVEFORM_FFMPEG_PATH':str(prefix/'current/bin/ffmpeg'),'WAVEFORM_SPEECH_FIXTURES':'false'})
  for provider in providers:env[provider+'MAX_CONCURRENCY']='2'
  tls=config/'postgres-tls';tls.mkdir(mode=0o755);tls.chmod(0o755)
  run(['openssl','req','-x509','-newkey','rsa:3072','-nodes','-days','3650','-subj','/CN=Waveform Accounts PostgreSQL CA','-keyout',str(tls/'ca.key'),'-out',str(tls/'ca.crt')])
@@ -68,7 +68,7 @@ if app=='waveform':
   if subprocess.run(['docker','exec','waveform-accounts-postgres','pg_isready','-U','postgres'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0:break
   time.sleep(1)
  else:raise RuntimeError('New PostgreSQL did not become ready')
-configproxy=pathlib.Path('/etc/waveform/Caddyfile' if app=='waveform' else '/etc/caddy/Caddyfile');oldproxy=configproxy.read_bytes();domain='backend.'+app+'.teamofsilicons.com'
+configproxy=pathlib.Path('/etc/waveform/Caddyfile' if app=='waveform' else '/etc/caddy/Caddyfile');oldproxy=configproxy.read_bytes();domain='api.'+app+'.teamofsilicons.com'
 assert domain.encode() not in oldproxy
 backup=configproxy.with_name('Caddyfile.before-accounts-20261010');assert not backup.exists();backup.write_bytes(oldproxy);backup.chmod(0o600)
 configproxy.write_bytes(oldproxy+('\n# Independent Accounts service\n'+domain+' {\n    header Retry-After 120\n    respond "Accounts app rollout in progress" 503\n}\n').encode())

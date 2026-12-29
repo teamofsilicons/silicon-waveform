@@ -3,7 +3,7 @@
  * unseals it, refreshes the access token only when it has under 30 seconds left (the browser's session keeper and page
  * loads refresh well before that), and forwards the request to the app's service with `Authorization: Bearer`:
  *
- *   method, path and query exactly as sent (`/api/items?q=x` → `{SILICON_WAVEFORM_BACKEND_URL}/items?q=x`), the body streamed,
+ *   method, path and query exactly as sent (`/api/v1/items?q=x` → `{SILICON_WAVEFORM_BACKEND_URL}/v1/items?q=x`), the body streamed,
  *   and only the headers in lib/server/forward.ts (cookies and the browser's own Authorization never leave this site).
  *
  * The answer comes back streamed with its status and an allowlist of headers, marked private and no-store. A 401 from
@@ -36,7 +36,7 @@ async function handle(request: NextRequest): Promise<NextResponse> {
   const method = request.method.toUpperCase();
   const rest = request.nextUrl.pathname.startsWith(PREFIX) ? request.nextUrl.pathname.slice(PREFIX.length) : "";
   const path = upstreamPath(rest);
-  if (!path) return json(400, errorBody("invalid_path", `${method} /api/${rest} has an empty, dot or encoded-slash segment, so it is not forwarded.`, "Call /api/<the service's own path>, for example /api/items."));
+  if (!path) return json(400, errorBody("invalid_path", `${method} /api/${rest} has an empty, dot or encoded-slash segment, so it is not forwarded.`, "Call /api/<the service's own path>, for example /api/v1/items."));
   const problem = sameOriginProblem(request);
   if (problem) return json(403, errorBody("cross_site_request", problem, "Use this site's own pages."));
 

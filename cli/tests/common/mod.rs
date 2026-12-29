@@ -200,7 +200,7 @@ pub fn oauth_error(error: &str, description: &str) -> ResponseTemplate {
         .set_body_json(json!({"error": error, "error_description": description}))
 }
 
-/// Waveform's `GET /api/me` answer for an account kind.
+/// Waveform's `GET /api/v1/me` answer for an account kind.
 pub fn me(kind: &str) -> Value {
     let mut account = account(kind);
     let object = account.as_object_mut().unwrap();
@@ -209,10 +209,10 @@ pub fn me(kind: &str) -> Value {
         "expires_at":"2099-01-01T00:00:00Z"})
 }
 
-/// Answers `GET /api/me` for one access token.
+/// Answers `GET /api/v1/me` for one access token.
 pub async fn mount_me(stubs: &Stubs, access: &str, kind: &str) {
     Mock::given(method("GET"))
-        .and(path("/api/me"))
+        .and(path("/api/v1/me"))
         .and(header("authorization", format!("Bearer {access}").as_str()))
         .respond_with(ResponseTemplate::new(200).set_body_json(me(kind)))
         .mount(&stubs.waveform)
@@ -230,7 +230,7 @@ pub async fn sign_in(
     expires_in: u64,
 ) {
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("slt=slt_fixture"))
         .and(body_string_contains("client_id=waveform"))
         .respond_with(

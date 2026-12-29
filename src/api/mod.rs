@@ -6,11 +6,7 @@ pub mod middleware;
 pub mod model;
 
 use std::{
-    collections::HashMap,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -67,67 +63,6 @@ pub struct ApiState {
     stt_deadline: Duration,
     stopping: Stopping,
     database: Arc<DatabaseProbe>,
-    pub(crate) health: Arc<HealthMetrics>,
-}
-
-pub(crate) struct HealthMetrics {
-    started: Instant,
-    requests_total: AtomicU64,
-    requests_by_endpoint: Mutex<HashMap<String, u64>>,
-}
-impl HealthMetrics {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            started: Instant::now(),
-            requests_total: AtomicU64::new(0),
-            requests_by_endpoint: Mutex::new(HashMap::new()),
-        })
-    }
-    fn record(&self, endpoint: &str) {
-        self.requests_total.fetch_add(1, Ordering::Relaxed);
-        if let Ok(mut counts) = self.requests_by_endpoint.lock() {
-            *counts.entry(endpoint.to_owned()).or_default() += 1;
-        }
-    }
-    fn snapshot(&self) -> serde_json::Value {
-        let memory_used = proc_kb("VmRSS");
-        let memory_total = proc_kb_from("/proc/meminfo", "MemTotal");
-        let (storage_used, storage_total) = std::process::Command::new("df")
-            .args(["-Pk", "."])
-            .output()
-            .ok()
-            .and_then(|output| String::from_utf8(output.stdout).ok())
-            .and_then(|text| text.lines().last().map(str::to_owned))
-            .and_then(|line| {
-                let fields: Vec<_> = line.split_whitespace().collect();
-                Some((
-                    fields.get(2)?.parse::<u64>().ok()? * 1024,
-                    fields.get(1)?.parse::<u64>().ok()? * 1024,
-                ))
-            })
-            .map(|(used, total)| (Some(used), Some(total)))
-            .unwrap_or((None, None));
-        let requests_by_endpoint = self
-            .requests_by_endpoint
-            .lock()
-            .map(|counts| counts.clone())
-            .unwrap_or_default();
-        serde_json::json!({"status":"ok", "service":"silicon-waveform", "uptime_seconds":self.started.elapsed().as_secs(), "memory":{"used_bytes":memory_used.map(|value| value * 1024),"total_bytes":memory_total.map(|value| value * 1024)}, "storage":{"used_bytes":storage_used,"total_bytes":storage_total}, "requests_total":self.requests_total.load(Ordering::Relaxed), "requests_by_endpoint":requests_by_endpoint, "process":{"pid":std::process::id()}})
-    }
-}
-fn proc_kb(key: &str) -> Option<u64> {
-    proc_kb_from("/proc/self/status", key)
-}
-fn proc_kb_from(path: &str, key: &str) -> Option<u64> {
-    std::fs::read_to_string(path)
-        .ok()?
-        .lines()
-        .find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            (name == key)
-                .then(|| value.split_whitespace().next()?.parse::<u64>().ok())
-                .flatten()
-        })
 }
 
 impl ApiState {
@@ -147,7 +82,6 @@ impl ApiState {
             tts_deadline,
             stt_deadline,
             stopping: Stopping::default(),
-            health: HealthMetrics::new(),
         }
     }
 
@@ -275,13 +209,11 @@ pub fn router(state: ApiState, server: &ServerSettings) -> Router {
 
     let control = state.control.clone();
     let stopping = state.stopping.clone();
-    let health_state = state.clone();
     let router = Router::new()
-        .route("/api/tts", post(synthesize))
-        .route("/api/stt", post(transcribe))
-        .route("/api/capabilities", get(capabilities))
+        .route("/api/v1/tts", post(synthesize))
+        .route("/api/v1/stt", post(transcribe))
+        .route("/api/v1/capabilities", get(capabilities))
         .route("/health/live", get(liveness))
-        .route("/health", get(health))
         .route("/health/ready", get(readiness))
         .route("/healthz", get(alive))
         .route("/readyz", get(can_work))
@@ -311,16 +243,8 @@ pub fn router(state: ApiState, server: &ServerSettings) -> Router {
         ))
         .layer(axum_middleware::from_fn(middleware::catch_panic))
         .layer(axum_middleware::from_fn(middleware::trace_request))
-        .layer(axum_middleware::from_fn_with_state(
-            health_state,
-            middleware::count_requests,
-        ))
         .layer(SetSensitiveRequestHeadersLayer::new(sensitive_headers))
         .layer(axum_middleware::from_fn(middleware::request_id))
-}
-
-async fn health(State(state): State<ApiState>) -> Json<serde_json::Value> {
-    Json(state.health.snapshot())
 }
 
 async fn synthesize(

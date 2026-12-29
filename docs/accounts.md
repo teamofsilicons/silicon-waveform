@@ -43,16 +43,16 @@ them one process at a time, because a refresh token works once and presenting a 
 ## Apps calling Waveform for an account
 
 An app that wants speech for one of its users (a Carbon or a Silicon) asks Silicon Accounts for a **User verification
-proof**: `POST /proofs/user-verification` with its own app credentials, `subject_token` = the user's current access
+proof**: `POST /v1/proofs/user-verification` with its own app credentials, `subject_token` = the user's current access
 token at that app, `receiving_app` = `waveform`, and the scopes it needs. It obtains the user's agreement in its own
 flow first (for a Silicon, its instruction is the agreement). It then calls Waveform with `Authorization: Proof sap_…`.
 
 | Scope | Routes |
 | --- | --- |
-| `waveform.tts` | `POST /api/tts`, `GET /api/audio/{request_id}` |
-| `waveform.stt` | `POST /api/stt`, `POST /api/stt/source-target` |
+| `waveform.tts` | `POST /api/v1/tts`, `GET /api/v1/audio/{request_id}` |
+| `waveform.stt` | `POST /api/v1/stt`, `POST /api/v1/stt/source-target` |
 
-Waveform verifies every proof with Silicon Accounts (`POST /proofs/verify`, with Waveform's own credentials) and
+Waveform verifies every proof with Silicon Accounts (`POST /v1/proofs/verify`, with Waveform's own credentials) and
 accepts it only when it is valid, a User verification proof, issued for `waveform`, carries the route's scope, and
 comes from an app Waveform allows for that scope (`WAVEFORM_PROOF_ISSUERS`, for example
 `waveform.tts=interface;waveform.stt=interface,dm`; nothing is allowed by default). Waveform then acts as the proof's
@@ -81,15 +81,15 @@ or its custodian revokes it, speech is held until the account approves again.
 
 | Action | CLI | API |
 | --- | --- | --- |
-| Give or replace access | `waveform storage approve` | `POST /api/storage-authorizations` |
-| Show it (`active`, `revoked`, `missing`) | `waveform storage status` | `GET /api/storage-authorizations` |
-| Revoke it | `waveform storage revoke` | `DELETE /api/storage-authorizations` |
+| Give or replace access | `waveform storage approve` | `POST /api/v1/storage-authorizations` |
+| Show it (`active`, `revoked`, `missing`) | `waveform storage status` | `GET /api/v1/storage-authorizations` |
+| Revoke it | `waveform storage revoke` | `DELETE /api/v1/storage-authorizations` |
 
 Waveform keeps the proof encrypted, refreshes it one request at a time, and revokes it when the account revokes it,
 signs out everywhere, removes Waveform's access, or is deleted. When Briefcase is down or refuses, or no access was
 given, speech still completes and Waveform holds the MP3 for 24 hours; `storage.reason` says why.
 
-Briefcase shows Waveform only what is in `apps/waveform`, so `waveform stt-folder` (`POST /api/stt/source-target`)
+Briefcase shows Waveform only what is in `apps/waveform`, so `waveform stt-folder` (`POST /api/v1/stt/source-target`)
 learns the folder from the files in it: for a folder that is still empty it answers `briefcase_folder_not_found` and
 says to store one speech there first or upload with your own Briefcase access.
 
@@ -98,7 +98,7 @@ says to store one speech there first or upload with your own Briefcase access.
 A Carbon who is the custodian of a Silicon can select it with `?account=si:…` (CLI: `--account si:…`) to read its
 history, read and change its preferences, list, save and delete its provider keys, and see or revoke Waveform's
 Briefcase access for it. A custodian never acts as the Silicon: it cannot run speech for it, give Briefcase access for
-it, or download its audio. `GET /api/silicons` (CLI: `waveform silicons`) lists the Silicons the Carbon looks after
+it, or download its audio. `GET /api/v1/silicons` (CLI: `waveform silicons`) lists the Silicons the Carbon looks after
 that Waveform knows. A Silicon can only act for itself.
 
 ## Account events

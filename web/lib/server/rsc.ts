@@ -3,8 +3,8 @@
  *
  *   const session = await getSession();          // { account, expiresAt, scope } | null, from the cookie alone
  *   const session = await requireSession();      // the same, or a redirect to the hosted sign-in (back here after)
- *   const items = await apiFetch<Item[]>("/items");            // the app's service, with the bearer token
- *   const item = await apiFetch<Item>(`/items/${id}`, { notFound: true });  // 404 → notFound()
+ *   const items = await apiFetch<Item[]>("/v1/items");            // the app's service, with the bearer token
+ *   const item = await apiFetch<Item>(`/v1/items/${id}`, { notFound: true });  // 404 → notFound()
  *
  * Server Components cannot write cookies, so nothing here refreshes: proxy.ts refreshes on every page load when under
  * 2 minutes are left, and an access token that still expired (Silicon Accounts was unreachable a moment ago) is sent
@@ -127,7 +127,7 @@ export type ApiResult<T> = { data: T; error: null } | { data: null; error: ApiEr
  * page: production builds hide a thrown error's message from the page, so pass the failure on as data. Redirects
  * (signed out) and notFound() still happen.
  *
- *   const { data, error } = await tryApiFetch<Item[]>("/items");
+ *   const { data, error } = await tryApiFetch<Item[]>("/v1/items");
  *   if (error) return <ErrorAlert error={error} />;
  */
 export async function tryApiFetch<T>(path: string, init: ApiFetchInit = {}): Promise<ApiResult<T>> {

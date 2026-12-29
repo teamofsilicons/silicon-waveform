@@ -14,7 +14,7 @@ export function Speech(){
   const providerKeys=Object.fromEntries(Object.entries(keys).filter(([k,v])=>chain.includes(k)&&v));
   const body={...(mode==="tts"?{text,auto_fallback:fallback,...(voice!=="default"?{voice_profile:voice}:{}),...(!fallback&&Object.keys(controlPayload(controls)).length?{provider_options:{[resolved]:controlPayload(controls)}}:{})}:{file_url:file}),...(lang?(mode==="tts"?{lang}:{language:lang}):{}),...(provider!=="default"?{provider_order:[provider]}:{}),...(Object.keys(providerKeys).length?{provider_keys:providerKeys}:{})};
   const signature=JSON.stringify({mode,...body});const key=retry?.signature===signature?retry.key:crypto.randomUUID();setRetry({signature,key});
-  try{const answer=await api.post<SpeechResult>("/api/"+mode,body,{idempotencyKey:key});setResult(answer);setKeys({});setRetry(null);await cache.invalidateQueries({queryKey:["history"]});}catch(e){setError(e);}finally{setBusy(false);}
+  try{const answer=await api.post<SpeechResult>("/api/v1/"+mode,body,{idempotencyKey:key});setResult(answer);setKeys({});setRetry(null);await cache.invalidateQueries({queryKey:["history"]});}catch(e){setError(e);}finally{setBusy(false);}
  }
  function download(){if(!result?.transcript)return;const url=URL.createObjectURL(new Blob([result.transcript],{type:"text/plain"}));const a=document.createElement("a");a.href=url;a.download="waveform-"+result.request_id+".txt";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  return <Page width="reading">
@@ -32,9 +32,9 @@ export function Speech(){
    </Stack></form>
    {result&&<Section title={result.transcript!==undefined?"Your transcript":"Your recording"} description={result.provider+(result.duration_ms!=null?" · "+(result.duration_ms/1000).toFixed(1)+" seconds":"")}><Surface><Stack>
     {result.transcript!==undefined?<><p className={styles.transcript}>{result.transcript}</p><Cluster><Button variant="secondary" onClick={async()=>{await navigator.clipboard.writeText(result.transcript??"");setCopied(true);}}><Copy size={16}/>{copied?"Copied":"Copy transcript"}</Button><Button variant="secondary" onClick={download}><Download size={16}/>Download text</Button></Cluster>{result.detected_language&&<p>Detected language: {result.detected_language}</p>}</>:<>
-     {result.audio_url&&<audio controls preload="none" src={"/api/api/audio/"+encodeURIComponent(result.request_id)} className={styles.audio}/>}
+     {result.audio_url&&<audio controls preload="none" src={"/api/api/v1/audio/"+encodeURIComponent(result.request_id)} className={styles.audio}/>}
      {result.file_url&&<a href={result.file_url} target="_blank" rel="noreferrer">Open recording in Briefcase</a>}
-     {result.audio_url&&<a href={"/api/api/audio/"+encodeURIComponent(result.request_id)} download>Download MP3</a>}
+     {result.audio_url&&<a href={"/api/api/v1/audio/"+encodeURIComponent(result.request_id)} download>Download MP3</a>}
      <p>{result.storage?.message??(result.storage?.status==="stored"?"Saved in Briefcase.":"This recording is being held temporarily.")}</p>{result.storage?.expires_at&&<p className={styles.muted}>Available until {new Date(result.storage.expires_at).toLocaleString()}.</p>}
     </>}
     <small className={styles.muted}>Request {result.request_id}</small>

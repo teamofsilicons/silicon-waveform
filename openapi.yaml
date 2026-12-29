@@ -29,7 +29,7 @@ info:
 
     This is contract 2.0.0 of API v1 (`X-Waveform-Contract-Version`).
 servers:
-  - url: https://backend.waveform.teamofsilicons.com/api
+  - url: https://backend.waveform.teamofsilicons.com/api/v1
 security:
   - bearerAuth: []
 tags:

@@ -2,7 +2,7 @@
 
 Read `GET /api/contracts`, `waveform contracts --json`, or Rust `client.contracts()` before upgrading a consumer.
 Discovery stays reachable when a version is sunset: the client uses the unversioned endpoint for that reason.
-`GET /api/contracts` answers too while v1 is supported.
+`GET /api/v1/contracts` answers too while v1 is supported.
 
 | Consumer | API | Wire protocol | Contract | Credentials |
 | --- | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ signed in through answer `410 route_retired` with the replacement in the hint.
 
 ## Negotiation
 
-Keep `/api/` in request paths. The client and CLI send `X-Waveform-API-Version: v1` and
+Keep `/api/v1/` in request paths. The client and CLI send `X-Waveform-API-Version: v1` and
 `X-Waveform-Protocol-Version: 1`; other consumers may omit both. Responses include the selected API, protocol and
 contract versions (`X-Waveform-Contract-Version`). Mismatched path and header versions, duplicate negotiation headers
 and unsupported protocols fail explicitly; they never silently select another version.

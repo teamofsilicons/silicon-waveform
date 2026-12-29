@@ -22,7 +22,7 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn tts_body(id: &str, held: bool) -> serde_json::Value {
     if held {
         json!({"request_id":id,"file_url":null,"temporary_url":null,
-            "audio_url":format!("http://127.0.0.1/api/audio/{id}"),
+            "audio_url":format!("http://127.0.0.1/api/v1/audio/{id}"),
             "storage":{"status":"held","reason":"briefcase_unavailable","message":"Briefcase is unavailable.","expires_at":"2030-01-01T00:00:00Z"},
             "media_type":"audio/mpeg","provider":"gemini","duration_ms":1200,"voice_profile":{"id":"puck","revision":2}})
     } else {
@@ -77,7 +77,7 @@ async fn bearer_and_proof_credentials_are_sent_without_any_organization_header()
     let server = MockServer::start().await;
     let id = uuid::Uuid::new_v4().to_string();
     Mock::given(method("POST"))
-        .and(path("/api/tts"))
+        .and(path("/api/v1/tts"))
         .and(header("authorization", "Bearer eyJ-access"))
         .and(header("idempotency-key", "retry-key-0001"))
         .and(header("x-waveform-api-version", "v1"))
@@ -88,7 +88,7 @@ async fn bearer_and_proof_credentials_are_sent_without_any_organization_header()
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/stt"))
+        .and(path("/api/v1/stt"))
         .and(header("authorization", "Proof sap_interface_proof"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "request_id":id,"transcript":"hello","detected_language":"en","provider":"gemini","duration_ms":900
@@ -134,15 +134,15 @@ async fn bearer_and_proof_credentials_are_sent_without_any_organization_header()
 async fn custodian_selection_applies_to_account_routes_and_never_to_speech() -> TestResult {
     let server = MockServer::start().await;
     for route in [
-        "/api/jobs",
-        "/api/preferences",
-        "/api/provider-keys",
+        "/api/v1/jobs",
+        "/api/v1/preferences",
+        "/api/v1/provider-keys",
     ] {
         let body = match route {
-            "/api/jobs" => {
+            "/api/v1/jobs" => {
                 json!({"account":{"uuid":"K1E","id":"si:scout"},"items":[],"next_cursor":null})
             }
-            "/api/preferences" => {
+            "/api/v1/preferences" => {
                 json!({"account":{"uuid":"K1E","id":"si:scout"},"voice_profile":"puck","tts_order":["gemini"],"stt_order":["gemini"]})
             }
             _ => {
@@ -158,7 +158,7 @@ async fn custodian_selection_applies_to_account_routes_and_never_to_speech() -> 
             .await;
     }
     Mock::given(method("DELETE"))
-        .and(path("/api/provider-keys/openai"))
+        .and(path("/api/v1/provider-keys/openai"))
         .and(query_param("account", "si:scout"))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
@@ -196,12 +196,12 @@ async fn held_audio_and_storage_results_are_typed_and_downloadable() -> TestResu
     let server = MockServer::start().await;
     let id = uuid::Uuid::new_v4().to_string();
     Mock::given(method("POST"))
-        .and(path("/api/tts"))
+        .and(path("/api/v1/tts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(tts_body(&id, true)))
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path(format!("/api/audio/{id}")))
+        .and(path(format!("/api/v1/audio/{id}")))
         .and(header("authorization", "Bearer eyJ-access"))
         .respond_with(
             ResponseTemplate::new(200)
@@ -244,7 +244,7 @@ async fn login_status_reports_refusals_without_failing_and_keeps_server_errors()
     assert!(!anonymous.login_status().await?.authenticated);
     assert!(server.received_requests().await.unwrap().is_empty());
     Mock::given(method("GET"))
-        .and(path("/api/me"))
+        .and(path("/api/v1/me"))
         .and(header("authorization", "Bearer good"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "authenticated":true,"app_id":"waveform","via":"bearer","expires_at":"2030-01-01T00:00:00Z",
@@ -254,14 +254,14 @@ async fn login_status_reports_refusals_without_failing_and_keeps_server_errors()
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/me"))
+        .and(path("/api/v1/me"))
         .and(header("authorization", "Bearer ended"))
         .respond_with(ResponseTemplate::new(401).set_body_json(json!({"error":{
             "code":"unauthenticated","message":"This sign-in ended.","hint":"Sign in again.","reason":"sign_in_ended"}})))
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/me"))
+        .and(path("/api/v1/me"))
         .and(header("authorization", "Bearer broken"))
         .respond_with(ResponseTemplate::new(503).insert_header("retry-after", "5"))
         .mount(&server)
@@ -298,7 +298,7 @@ async fn a_known_speech_id_can_be_polled_before_its_job_row_exists() -> TestResu
     let id = uuid::Uuid::new_v4();
     let id_text = id.to_string();
     Mock::given(method("POST"))
-        .and(path("/api/tts"))
+        .and(path("/api/v1/tts"))
         .and(header("x-request-id", id_text.as_str()))
         .respond_with(
             ResponseTemplate::new(200)
@@ -312,7 +312,7 @@ async fn a_known_speech_id_can_be_polled_before_its_job_row_exists() -> TestResu
     let observed = count.clone();
     let job_id = id_text.clone();
     Mock::given(method("GET"))
-        .and(path(format!("/api/jobs/{id}")))
+        .and(path(format!("/api/v1/jobs/{id}")))
         .respond_with(
             move |_: &Request| match observed.fetch_add(1, Ordering::SeqCst) {
                 0 => ResponseTemplate::new(404)
@@ -373,27 +373,27 @@ async fn settings_storage_and_reports_use_the_documented_bodies() -> TestResult 
     // Waveform records no telemetry: the retired `set_telemetry` only reads the settings (an
     // older Waveform's `telemetry_enabled` is ignored) and never changes them.
     Mock::given(method("GET"))
-        .and(path("/api/preferences"))
+        .and(path("/api/v1/preferences"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "account":{"uuid":"zQo","id":"c:ada"},"voice_profile":"puck","tts_order":null,"stt_order":null,"telemetry_enabled":false})))
         .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("PATCH"))
-        .and(path("/api/preferences"))
+        .and(path("/api/v1/preferences"))
         .respond_with(ResponseTemplate::new(500))
         .expect(0)
         .mount(&server)
         .await;
     Mock::given(method("PUT"))
-        .and(path("/api/provider-keys/gemini"))
+        .and(path("/api/v1/provider-keys/gemini"))
         .and(body_json(json!({"api_key":"private-provider-key"})))
         .respond_with(ResponseTemplate::new(204))
         .expect(1)
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/storage-authorizations"))
+        .and(path("/api/v1/storage-authorizations"))
         .respond_with(ResponseTemplate::new(201).set_body_json(json!({
             "account":{"uuid":"zQo","id":"c:ada"},
             "briefcase":{"status":"active","receiving_app":"briefcase","scopes":["briefcase.uploads.reserve"],"proof_id":"prf_1"}})))
@@ -401,7 +401,7 @@ async fn settings_storage_and_reports_use_the_documented_bodies() -> TestResult 
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/api/reports"))
+        .and(path("/api/v1/reports"))
         .and(header("idempotency-key", "report-key-1"))
         .and(body_json(json!({"message":"It broke","pr":null,"client_version":silicon_waveform_client::VERSION})))
         .respond_with(ResponseTemplate::new(202).set_body_json(json!({
@@ -459,7 +459,7 @@ async fn settings_storage_and_reports_use_the_documented_bodies() -> TestResult 
 async fn api_failures_explain_the_provider_reason_and_stay_typed() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/api/tts"))
+        .and(path("/api/v1/tts"))
         .respond_with(ResponseTemplate::new(502).set_body_json(json!({"error":{
             "code":"provider_failed","message":"elevenlabs request failed: invalid credentials. Try another provider.",
             "request_id":"fixture","provider":"elevenlabs","reason":"invalid_credentials","provider_status":401,
@@ -553,7 +553,7 @@ async fn contract_discovery_sends_the_version_handshake_without_credentials() ->
         .mount(&server)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/accounts"))
+        .and(path("/api/v1/accounts"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "app_id":"waveform","accounts_url":"https://accounts.teamofsilicons.com",
             "api_url":"https://backend.waveform.teamofsilicons.com","docs_url":"https://docs.waveform.teamofsilicons.com",

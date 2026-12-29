@@ -3,14 +3,14 @@
 
 It answers the routes Waveform calls, the way Briefcase's Silicon Accounts contract does:
 
-  POST /api/obo/uploads/reserve          scope briefcase.uploads.reserve
-  PUT  /api/obo/uploads/{id}/content     the reservation's upload capability only (no Authorization)
-  POST /api/obo/uploads/commit           scope briefcase.uploads.commit
-  POST /api/obo/uploads/status           scope briefcase.uploads.status
-  POST /api/obo/entries/list             scope briefcase.entries.list
-  POST /api/obo/files/read               scope briefcase.files.read
+  POST /api/v1/obo/uploads/reserve          scope briefcase.uploads.reserve
+  PUT  /api/v1/obo/uploads/{id}/content     the reservation's upload capability only (no Authorization)
+  POST /api/v1/obo/uploads/commit           scope briefcase.uploads.commit
+  POST /api/v1/obo/uploads/status           scope briefcase.uploads.status
+  POST /api/v1/obo/entries/list             scope briefcase.entries.list
+  POST /api/v1/obo/files/read               scope briefcase.files.read
 
-Every `Authorization: Proof sap_…` is verified with Silicon Accounts (`POST /proofs/verify`) using
+Every `Authorization: Proof sap_…` is verified with Silicon Accounts (`POST /v1/proofs/verify`) using
 Briefcase's own credentials, on every call, and must be a valid User verification proof for
 `receiving_app` briefcase, carrying the route's scope, from an issuer allowed for that scope. The app then
 acts as the proof's account, only inside `apps/{issuing app}/` of that account's own drive (a proof never
@@ -168,7 +168,7 @@ class Stub:
             token = auth[6:]
             call["proof_digest"] = hashlib.sha256(token.encode()).hexdigest()[:16]
             request = urllib.request.Request(
-                f"{self.accounts}/proofs/verify",
+                f"{self.accounts}/v1/proofs/verify",
                 data=json.dumps({"proof_token": token}).encode(),
                 headers={"authorization": self.auth, "content-type": "application/json"},
                 method="POST",
@@ -259,13 +259,13 @@ class Handler(BaseHTTPRequestHandler):
                     stub.record({"route": path, "outcome": f"injected_{stub.fail['status']}"})
                     raise Refusal(stub.fail["status"], "unavailable", "Injected failure (test hook).")
             routes = {
-                ("POST", "/api/obo/uploads/reserve"): self.reserve,
-                ("POST", "/api/obo/uploads/commit"): self.commit,
-                ("POST", "/api/obo/uploads/status"): self.status,
-                ("POST", "/api/obo/entries/list"): self.list_entries,
-                ("POST", "/api/obo/files/read"): self.read_file,
+                ("POST", "/api/v1/obo/uploads/reserve"): self.reserve,
+                ("POST", "/api/v1/obo/uploads/commit"): self.commit,
+                ("POST", "/api/v1/obo/uploads/status"): self.status,
+                ("POST", "/api/v1/obo/entries/list"): self.list_entries,
+                ("POST", "/api/v1/obo/files/read"): self.read_file,
             }
-            match = re.fullmatch(r"/api/obo/uploads/([0-9a-f-]{36})/content", path)
+            match = re.fullmatch(r"/api/v1/obo/uploads/([0-9a-f-]{36})/content", path)
             if method == "PUT" and match:
                 return self.transfer(match.group(1), raw)
             handler = routes.get((method, path))
