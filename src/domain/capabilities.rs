@@ -18,7 +18,8 @@ impl SupportedLanguage {
     }
 }
 
-/// Documented Gemini 3.1 Flash TTS Preview language set.
+/// Languages a TTS request may name. For those Google doesn't list for its present speech model, the Gemini adapter
+/// leaves the hint out.
 pub const TTS_LANGUAGE_HINTS: [SupportedLanguage; 78] = [
     SupportedLanguage::new("af"),
     SupportedLanguage::new("am"),

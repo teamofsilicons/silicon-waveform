@@ -12,7 +12,9 @@ pub use common::{
 };
 pub use deepgram::{DEEPGRAM_MODEL, DeepgramConfig, DeepgramProvider};
 pub use elevenlabs::{ELEVENLABS_MODEL, ElevenLabsConfig, ElevenLabsProvider};
-pub use gemini::{GEMINI_STT_MODEL, GEMINI_TTS_MODEL, GeminiConfig, GeminiProvider};
+pub use gemini::{
+    GEMINI_RETIRED_TTS_MODELS, GEMINI_STT_MODEL, GEMINI_TTS_MODEL, GeminiConfig, GeminiProvider,
+};
 pub use openai::{OPENAI_STT_MODEL, OPENAI_TTS_MODEL, OpenAiConfig, OpenAiProvider};
 
 use std::str::FromStr;

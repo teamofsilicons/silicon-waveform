@@ -14,7 +14,10 @@ use secrecy::{ExposeSecret, SecretString};
 use thiserror::Error;
 use url::Url;
 
-use crate::endpoints;
+use crate::{
+    endpoints,
+    infrastructure::providers::{GEMINI_RETIRED_TTS_MODELS, GEMINI_STT_MODEL, GEMINI_TTS_MODEL},
+};
 
 const MAX_TEXT_CHARS: usize = 4_096;
 const MAX_MEDIA_BYTES: usize = 25 * 1_024 * 1_024;
@@ -906,6 +909,19 @@ fn load_providers(source: &impl EnvironmentSource) -> Result<ProviderSettings, S
 }
 
 fn load_gemini(source: &impl EnvironmentSource) -> Result<GeminiSettings, SettingsError> {
+    let tts_model = bounded_value_or(
+        source,
+        "WAVEFORM_GEMINI_TTS_MODEL",
+        GEMINI_TTS_MODEL,
+        1,
+        256,
+    )?;
+    if GEMINI_RETIRED_TTS_MODELS.contains(&tts_model.as_str()) {
+        return Err(invalid(
+            "WAVEFORM_GEMINI_TTS_MODEL",
+            format!("Waveform no longer speaks with this model; use {GEMINI_TTS_MODEL}"),
+        ));
+    }
     Ok(GeminiSettings {
         api_key: optional_secret(source, "WAVEFORM_GEMINI_API_KEY", 1, MAX_SECRET_CHARS)?,
         base_url: http_url_or(
@@ -913,17 +929,11 @@ fn load_gemini(source: &impl EnvironmentSource) -> Result<GeminiSettings, Settin
             "WAVEFORM_GEMINI_BASE_URL",
             "https://generativelanguage.googleapis.com/v1beta",
         )?,
-        tts_model: bounded_value_or(
-            source,
-            "WAVEFORM_GEMINI_TTS_MODEL",
-            "gemini-3.1-flash-tts-preview",
-            1,
-            256,
-        )?,
+        tts_model,
         stt_model: bounded_value_or(
             source,
             "WAVEFORM_GEMINI_STT_MODEL",
-            "gemini-3.5-transcribe",
+            GEMINI_STT_MODEL,
             1,
             256,
         )?,
@@ -1944,6 +1954,38 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn a_speech_model_with_the_old_request_form_is_refused() -> Result<(), SettingsError> {
+        let mut environment = TestEnvironment::valid();
+        let settings = Settings::from_source(&environment)?;
+        assert_eq!(
+            settings.providers.gemini.tts_model,
+            "gemini-3.8-flash-lite-tts"
+        );
+        assert_eq!(settings.providers.gemini.stt_model, "gemini-3.5-transcribe");
+
+        environment.set("WAVEFORM_GEMINI_TTS_MODEL", "gemini-3.8-flash-tts");
+        assert_eq!(
+            Settings::from_source(&environment)?
+                .providers
+                .gemini
+                .tts_model,
+            "gemini-3.8-flash-tts"
+        );
+
+        environment.set("WAVEFORM_GEMINI_TTS_MODEL", "gemini-3.1-flash-tts-preview");
+        let refused = Settings::from_source(&environment)
+            .err()
+            .map(|error| error.to_string());
+        assert_eq!(
+            refused.as_deref(),
+            Some(
+                "invalid environment variable WAVEFORM_GEMINI_TTS_MODEL: Waveform no longer speaks with this model; use gemini-3.8-flash-lite-tts"
+            )
+        );
+        Ok(())
     }
 
     #[test]
