@@ -75,4 +75,5 @@ services() {
 }
 # Settings of a copy that asks the stand-in of a speech provider instead of answering with prerecorded speech
 paid=(-e WAVEFORM_SPEECH_FIXTURES=false -e WAVEFORM_GEMINI_API_KEY=two-copies-test
-  -e WAVEFORM_GEMINI_BASE_URL=http://provider.localhost:9700/v1beta)
+  -e WAVEFORM_GEMINI_BASE_URL=http://provider.localhost:9700/v1beta -e WAVEFORM_OPENAI_API_KEY=two-copies-openai
+  -e WAVEFORM_OPENAI_BASE_URL=http://provider.localhost:9700/v1)
