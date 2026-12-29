@@ -311,7 +311,7 @@ about delivery, and short ones work best. Sounds go into the text in angle brack
 normalization accepts `auto`, `on`, `off`. OpenAI speed accepts 0.25–1.5; `instructions` describe
 how to speak and can't change the words. OpenAI has one speech model, `gpt-realtime-2.1-mini`: the earlier names `tts-1`,
 `tts-1-hd` and `gpt-4o-mini-tts` are accepted and mean the same, and the voices `onyx`, `nova` and `fable`, which are gone
-there, are spoken by `cedar`, `shimmer` and `echo`. That model holds conversations, so Waveform compares what it spoke
+there, are spoken by `ash`, `shimmer` and `echo`. That model holds conversations, so Waveform compares what it spoke
 with the text: other words give `provider_failed` with the reason `words_changed`, and nothing is stored. Unknown or
 mismatched controls fail validation before generation. See the OpenAPI document for every bound.
 

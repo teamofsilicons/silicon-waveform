@@ -1004,7 +1004,7 @@ fn load_openai(source: &impl EnvironmentSource) -> Result<OpenAiSettings, Settin
             1,
             256,
         )?,
-        voice: bounded_value_or(source, "WAVEFORM_OPENAI_TTS_VOICE", "cedar", 1, 128)?,
+        voice: bounded_value_or(source, "WAVEFORM_OPENAI_TTS_VOICE", "ash", 1, 128)?,
         tts_timeout: duration_seconds(source, "WAVEFORM_OPENAI_TTS_TIMEOUT_SECONDS", 45, 1, 120)?,
         stt_timeout: duration_seconds(source, "WAVEFORM_OPENAI_STT_TIMEOUT_SECONDS", 120, 1, 300)?,
         max_concurrency: nonzero_usize(source, "WAVEFORM_OPENAI_MAX_CONCURRENCY", 16, 1_024)?,

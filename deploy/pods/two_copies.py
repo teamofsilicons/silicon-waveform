@@ -183,7 +183,7 @@ def interrupted():
     openai = lambda key, text: call(1, "POST", TTS, ada, {"text": text, "provider_order": ["openai"]}, key)
     spoken = openai("over-a-websocket", "Is this 3 seconds long?")
     check(spoken.status == 200 and spoken.body["provider"] == "openai" and spoken.body["duration_ms"] >= 3000, "OpenAI speaks over a WebSocket", spoken)
-    check((provider()["key"], provider()["voice"]) == ("two-copies-openai", "cedar"), "with its key and the voice of the default profile", provider())
+    check((provider()["key"], provider()["voice"]) == ("two-copies-openai", "ash"), "with its key and the voice of the default profile", provider())
     answered = openai("answered-instead", "Answer: who are you?")
     check(answered.status == 502 and answered.body["error"]["reason"] == "words_changed", "a speech with other words is refused", answered)
     link = briefcase_file(1, audio)

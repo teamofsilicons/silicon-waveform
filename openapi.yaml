@@ -1005,7 +1005,7 @@ components:
         voice:
           type: string
           enum: [alloy, ash, ballad, cedar, coral, echo, marin, sage, shimmer, verse, onyx, nova, fable]
-          description: Built-in voice. onyx, nova and fable are gone at OpenAI; cedar, shimmer and echo speak instead.
+          description: Built-in voice. onyx, nova and fable are gone at OpenAI; ash, shimmer and echo speak instead.
         model:
           type: string
           enum: [gpt-realtime-2.1-mini, tts-1, tts-1-hd, gpt-4o-mini-tts]

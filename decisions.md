@@ -948,7 +948,7 @@ D-021 and in the decision above.
   white space and the way numbers, symbols and short forms are written don't count. Otherwise one word in twenty may differ,
   at most two in a row, and never the first or last. More than that, or a speech that isn't completed, is a provider
   failure: nothing is stored.
-- **Voices.** `cedar` for `onyx`, `shimmer` for `nova`, `echo` for `fable`, chosen by measured pitch, not by ear. The
-  mapping is in the code and not in the database: during an update a copy of the earlier release would refuse profiles with
+- **Voices.** `ash` for `onyx`: the Carbon heard it beside `cedar` and `echo` and chose it. `shimmer` for `nova` and `echo`
+  for `fable` were chosen by measured pitch, not by ear. The mapping is in the code and not in the database: during an update a copy of the earlier release would refuse profiles with
   the new names, for every provider.
 - **Speed** ends at 1.5 instead of 4; more is refused with a message that says so.

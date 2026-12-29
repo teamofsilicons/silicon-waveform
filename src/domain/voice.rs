@@ -86,7 +86,7 @@ pub fn is_openai_voice(voice: &str) -> bool {
 #[must_use]
 pub fn openai_realtime_voice(voice: &str) -> &str {
     match voice {
-        "onyx" => "cedar",
+        "onyx" => "ash",
         "fable" => "echo",
         "nova" => "shimmer",
         other => other,

@@ -75,14 +75,11 @@ voice migration page:
 | Upbeat | Elowen | `dvbL7qkNGZY1IqPGZAjM` | 0.4 | 0.2 | 1.05 |
 
 The default profile keeps the same kind of voice when another provider speaks: Darian at ElevenLabs ("Warm Grounded
-Storyteller") and `cedar` at OpenAI. They were chosen from the providers' descriptions, and Gemini's and OpenAI's also by
-measuring the pitch of recordings, but not by ear. `WAVEFORM_GEMINI_TTS_VOICE`, `WAVEFORM_ELEVENLABS_VOICE_ID` and `WAVEFORM_OPENAI_TTS_VOICE`
+Storyteller") and `ash` at OpenAI. Gemini's and OpenAI's were chosen by ear, ElevenLabs' from its description. `WAVEFORM_GEMINI_TTS_VOICE`, `WAVEFORM_ELEVENLABS_VOICE_ID` and `WAVEFORM_OPENAI_TTS_VOICE`
 default to the same three.
 
 `onyx`, `nova` and `fable` don't exist for OpenAI's present speech model. Stored profiles and requests may still name them:
-`cedar`, `shimmer` and `echo` speak instead, the nearest in pitch, and the API shows these names. In OpenAI's previews of
-its voices `cedar` and `echo` are the lowest of the present ten (134 Hz in the middle; `onyx` 87 Hz), and OpenAI recommends
-`cedar`.
+`ash`, `shimmer` and `echo` speak instead, and the API shows these names. All present voices are higher than `onyx` was.
 
 Initial similarity boost is 0.75 and speaker boost is true. Similarity boost
 preserves the chosen ElevenLabs voice; it does not match an arbitrary Gemini or
