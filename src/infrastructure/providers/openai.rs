@@ -304,7 +304,7 @@ mod tests {
     async fn tts_uses_exact_model_and_binary_response() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/audio/speech"))
+            .and(path("/v1/audio/speech"))
             .and(header("authorization", "Bearer unit-test-key"))
             .and(body_json(serde_json::json!({
                 "model": OPENAI_TTS_MODEL,
@@ -346,7 +346,7 @@ mod tests {
     async fn tts_returns_provider_failure_without_retrying_generation()
     -> Result<(), Box<dyn std::error::Error>> {
         let server = MockServer::start().await;
-        Mock::given(method("POST")).and(path("/audio/speech"))
+        Mock::given(method("POST")).and(path("/v1/audio/speech"))
             .respond_with(ResponseTemplate::new(429).set_body_json(serde_json::json!({"error":{"code":"insufficient_quota","message":"Private upstream detail"}})))
             .expect(1).mount(&server).await;
         let provider = provider(&server).ok_or("invalid fixture provider")?;
@@ -365,7 +365,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/audio/speech"))
+            .and(path("/v1/audio/speech"))
             .and(body_json(serde_json::json!({"model":"gpt-4o-mini-tts","input":"Hello.","voice":"marin","response_format":"mp3","speed":0.75,"instructions":"Speak softly"})))
             .respond_with(ResponseTemplate::new(200).insert_header("Content-Type","audio/mpeg").set_body_bytes(valid_mp3_frame()))
             .expect(1).mount(&server).await;
@@ -399,7 +399,7 @@ mod tests {
     async fn stt_sends_multipart_model_and_language_hint() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/audio/transcriptions"))
+            .and(path("/v1/audio/transcriptions"))
             .and(header("authorization", "Bearer unit-test-key"))
             .and(body_string_contains(OPENAI_STT_MODEL))
             .and(body_string_contains("en"))

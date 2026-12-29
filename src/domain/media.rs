@@ -609,7 +609,7 @@ pub enum AudioStorage {
     Held {
         /// Why it is not in Briefcase.
         reason: HeldReason,
-        /// Waveform URL serving the MP3 (`GET /api/audio/{request_id}`).
+        /// Waveform URL serving the MP3 (`GET /api/v1/audio/{request_id}`).
         audio_url: Url,
         /// When Waveform deletes it.
         expires_at: OffsetDateTime,
@@ -801,7 +801,7 @@ mod tests {
 
     #[test]
     fn origin_comparison_is_exact() {
-        let origin = Url::parse("https://briefcase.example/api")
+        let origin = Url::parse("https://briefcase.example/api/v1")
             .map_err(|_| MediaError::InvalidUrl)
             .and_then(BriefcaseOrigin::new);
         let matching = Url::parse("https://briefcase.example/files/one")

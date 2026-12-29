@@ -1,9 +1,9 @@
 # Waveform API
 
-The base is `https://backend.waveform.teamofsilicons.com/api`. The full operation catalogue is
+The base is `https://backend.waveform.teamofsilicons.com/api/v1`. The full operation catalogue is
 [`openapi.yaml`](https://docs.waveform.teamofsilicons.com/openapi.yaml); this guide explains how the pieces fit.
 
-Until 26 December 2026 the address was `https://api.waveform.teamofsilicons.com/api`, which is gone. Version 0.7.1 and
+Until 26 December 2026 the address was `https://api.waveform.teamofsilicons.com/api/v1`, which is gone. Version 0.7.1 and
 earlier of the command line and the Rust client still call it, so update them to 0.8.0.
 
 ## Authentication

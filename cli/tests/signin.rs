@@ -20,7 +20,7 @@ use wiremock::{
 
 async fn device_authorize(stubs: &Stubs) {
     Mock::given(method("POST"))
-        .and(path("/device/authorize"))
+        .and(path("/v1/device/authorize"))
         .and(body_string_contains("\"client_id\":\"waveform\""))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "device_code":"sad_private_device","user_code":"WDJB-MJHT",
@@ -50,7 +50,7 @@ async fn a_carbon_signs_in_with_the_device_flow_through_pending_and_slow_down() 
     let polls = Arc::new(AtomicUsize::new(0));
     let seen = polls.clone();
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains(
             "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code",
         ))
@@ -115,7 +115,7 @@ async fn a_carbon_signs_in_with_the_device_flow_through_pending_and_slow_down() 
         );
     }
     let body =
-        String::from_utf8(stubs.accounts_requests("/device").await[0].body.clone()).unwrap();
+        String::from_utf8(stubs.accounts_requests("/v1/device").await[0].body.clone()).unwrap();
     assert!(
         body.contains("client_label"),
         "the sign-in is named on the account site"
@@ -135,7 +135,7 @@ async fn the_device_flow_text_output_shows_the_page_and_code_and_opens_nothing()
     let stubs = Stubs::start().await;
     device_authorize(&stubs).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(tokens("eyJ-a", "sar_a", "carbon", 1800)),
         )
@@ -162,7 +162,7 @@ async fn a_denied_or_expired_device_code_fails_with_exit_3_and_a_precise_reason(
         let stubs = Stubs::start().await;
         device_authorize(&stubs).await;
         Mock::given(method("POST"))
-            .and(path("/oauth/token"))
+            .and(path("/v1/oauth/token"))
             .respond_with(oauth_error(error, "no"))
             .mount(&stubs.accounts)
             .await;
@@ -193,7 +193,7 @@ async fn a_silicon_signs_in_with_a_short_lived_token_from_stdin_an_argument_or_t
         let home = Home::new();
         let stubs = Stubs::start().await;
         Mock::given(method("POST"))
-            .and(path("/oauth/token"))
+            .and(path("/v1/oauth/token"))
             .and(body_string_contains(
                 "grant_type=urn%3Asilicon%3Aparams%3Aoauth%3Agrant-type%3Aslt",
             ))
@@ -221,7 +221,7 @@ async fn a_silicon_signs_in_with_a_short_lived_token_from_stdin_an_argument_or_t
             "the SLT is never stored"
         );
         let body = String::from_utf8(
-            stubs.accounts_requests("/oauth/token").await[0]
+            stubs.accounts_requests("/v1/oauth/token").await[0]
                 .body
                 .clone(),
         )
@@ -260,7 +260,7 @@ async fn every_short_lived_token_refusal_is_explained_and_names_the_fix() {
         let home = Home::new();
         let stubs = Stubs::start().await;
         Mock::given(method("POST"))
-            .and(path("/oauth/token"))
+            .and(path("/v1/oauth/token"))
             .respond_with(oauth_error("invalid_grant", description))
             .mount(&stubs.accounts)
             .await;
@@ -313,7 +313,7 @@ async fn concurrent_commands_refresh_once_and_share_the_new_tokens() {
     let refreshes = Arc::new(AtomicUsize::new(0));
     let seen = refreshes.clone();
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("grant_type=refresh_token"))
         .and(body_string_contains("refresh_token=sar_old"))
         .and(body_string_contains("client_id=waveform"))
@@ -358,7 +358,7 @@ async fn a_token_waveform_calls_stale_is_refreshed_once_and_the_call_repeated() 
     let stubs = Stubs::start().await;
     sign_in(&home, &stubs, "carbon", "eyJ-revoked", "sar_one", 1800).await;
     Mock::given(method("GET"))
-        .and(path("/api/jobs"))
+        .and(path("/api/v1/jobs"))
         .and(wiremock::matchers::header("authorization", "Bearer eyJ-revoked"))
         .respond_with(ResponseTemplate::new(401).set_body_json(json!({"error":{
             "code":"unauthenticated","reason":"sign_in_ended",
@@ -367,7 +367,7 @@ async fn a_token_waveform_calls_stale_is_refreshed_once_and_the_call_repeated() 
         .mount(&stubs.waveform)
         .await;
     Mock::given(method("GET"))
-        .and(path("/api/jobs"))
+        .and(path("/api/v1/jobs"))
         .and(wiremock::matchers::header(
             "authorization",
             "Bearer eyJ-two",
@@ -379,7 +379,7 @@ async fn a_token_waveform_calls_stale_is_refreshed_once_and_the_call_repeated() 
         .mount(&stubs.waveform)
         .await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("refresh_token=sar_one"))
         .respond_with(
             ResponseTemplate::new(200).set_body_json(tokens("eyJ-two", "sar_two", "carbon", 1800)),
@@ -392,7 +392,7 @@ async fn a_token_waveform_calls_stale_is_refreshed_once_and_the_call_repeated() 
     assert_eq!(home.session()["refresh_token"], "sar_two");
     // A refusal a refresh cannot cure is not retried.
     Mock::given(method("GET"))
-        .and(path("/api/preferences"))
+        .and(path("/api/v1/preferences"))
         .respond_with(ResponseTemplate::new(403).set_body_json(json!({"error":{
             "code":"not_custodian","message":"c:ada is not the custodian of si:other.",
             "hint":"Select a Silicon you look after (waveform silicons)."}})))
@@ -416,7 +416,7 @@ async fn an_ended_sign_in_is_removed_and_reported_exactly() {
     let stubs = Stubs::start().await;
     sign_in(&home, &stubs, "silicon", "eyJ-old", "sar_used", 10).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("refresh_token=sar_used"))
         .respond_with(oauth_error(
             "invalid_grant",
@@ -449,7 +449,7 @@ async fn logout_revokes_the_refresh_token_and_deletes_the_sign_in() {
     let stubs = Stubs::start().await;
     sign_in(&home, &stubs, "carbon", "eyJ-bye", "sar_bye", 1800).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/revoke"))
+        .and(path("/v1/oauth/revoke"))
         .and(body_string_contains("token=sar_bye"))
         .and(body_string_contains("token_type_hint=refresh_token"))
         .and(body_string_contains("client_id=waveform"))
@@ -487,7 +487,7 @@ async fn logout_still_deletes_the_sign_in_when_accounts_cannot_be_reached() {
     // The sign-in was made at another Silicon Accounts, so this one has nothing saved.
     assert_eq!(json_out(&output)["signed_out"], false);
     Mock::given(method("POST"))
-        .and(path("/oauth/revoke"))
+        .and(path("/v1/oauth/revoke"))
         .respond_with(ResponseTemplate::new(503))
         .mount(&stubs.accounts)
         .await;
@@ -504,7 +504,7 @@ async fn signing_in_again_ends_the_replaced_sign_in() {
     let stubs = Stubs::start().await;
     sign_in(&home, &stubs, "carbon", "eyJ-first", "sar_first", 1800).await;
     Mock::given(method("POST"))
-        .and(path("/oauth/revoke"))
+        .and(path("/v1/oauth/revoke"))
         .and(body_string_contains("token=sar_first"))
         .respond_with(ResponseTemplate::new(200))
         .expect(1)
@@ -539,7 +539,7 @@ async fn status_offline_reads_only_the_file_and_online_tells_refusals_from_outag
     sign_in(&other, &refusing, "carbon", "eyJ-wrong", "sar_wrong", 1800).await;
     refusing.waveform.reset().await;
     Mock::given(method("GET"))
-        .and(path("/api/me"))
+        .and(path("/api/v1/me"))
         .respond_with(ResponseTemplate::new(401).set_body_json(json!({"error":{
             "code":"unauthenticated","reason":"wrong_issuer",
             "message":"The access token was issued by a different Silicon Accounts deployment than the one Waveform trusts."}})))

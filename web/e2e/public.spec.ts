@@ -86,7 +86,7 @@ test("every door to the workspace leads to sign-in while signed out", async ({ p
   expect(cookie.toLowerCase()).toContain("httponly");
   expect(cookie.toLowerCase()).toContain("samesite=lax");
 
-  const api = await request.get("/api/anything");
+  const api = await request.get("/api/v1/anything");
   expect(api.status()).toBe(401);
   expect((await api.json()).error.code).toBe("signed_out");
 
@@ -110,7 +110,7 @@ test("state-changing requests from another site are refused", async ({ request }
   const signOut = await request.post("/auth/sign-out", { headers: { Origin: "https://evil.example" } });
   expect(signOut.status()).toBe(403);
   expect((await signOut.json()).error.code).toBe("cross_site_request");
-  const write = await request.post("/api/anything", { headers: { Origin: "https://evil.example", "Content-Type": "application/json" }, data: { title: "x" } });
+  const write = await request.post("/api/v1/anything", { headers: { Origin: "https://evil.example", "Content-Type": "application/json" }, data: { title: "x" } });
   expect(write.status()).toBe(403);
   const fine = await request.post("/auth/sign-out", { headers: sameOrigin() });
   expect(fine.status()).toBe(204);

@@ -237,7 +237,7 @@ mod tests {
                 speed: 1.2,
             },
         };
-        Mock::given(method("POST")).and(path("/text-to-speech/selected-voice"))
+        Mock::given(method("POST")).and(path("/v1/text-to-speech/selected-voice"))
             .and(body_json(serde_json::json!({"text":"hello", "model_id":ELEVENLABS_MODEL, "voice_settings": {"stability":0.0,"similarity_boost":0.75,"style":0.0,"use_speaker_boost":false,"speed":1.2}})))
             .respond_with(ResponseTemplate::new(200).insert_header("Content-Type","audio/mpeg").set_body_bytes(valid_mp3_frame())).expect(1).mount(&server).await;
         let provider = ElevenLabsProvider::new(
@@ -273,7 +273,7 @@ mod tests {
     async fn tts_returns_provider_failure_without_retrying_generation()
     -> Result<(), Box<dyn std::error::Error>> {
         let server = MockServer::start().await;
-        Mock::given(method("POST")).and(path("/text-to-speech/voice-id"))
+        Mock::given(method("POST")).and(path("/v1/text-to-speech/voice-id"))
             .respond_with(ResponseTemplate::new(429).set_body_json(serde_json::json!({"detail":{"code":"quota_exceeded","message":"Private upstream detail"}})))
             .expect(1).mount(&server).await;
         let provider = ElevenLabsProvider::new(
@@ -301,7 +301,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/text-to-speech/custom-voice"))
+            .and(path("/v1/text-to-speech/custom-voice"))
             .and(body_json(serde_json::json!({
                 "text":"Hello.","model_id":"eleven_flash_v2_5",
                 "voice_settings":{"stability":0.2,"similarity_boost":0.75,"style":0.6,"use_speaker_boost":false,"speed":0.8},
@@ -363,7 +363,7 @@ mod tests {
     async fn sends_exact_model_and_returns_binary_mp3() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/text-to-speech/voice-id"))
+            .and(path("/v1/text-to-speech/voice-id"))
             .and(query_param("output_format", OUTPUT_FORMAT))
             .and(query_param("enable_logging", "false"))
             .and(header("xi-api-key", "unit-test-key"))
@@ -379,7 +379,7 @@ mod tests {
             .expect(2)
             .mount(&server)
             .await;
-        for suffix in ["", "/"] {
+        for suffix in ["/v1", "/v1/"] {
             let Some(base_url) = Url::parse(&format!("{}{suffix}", server.uri())).ok() else {
                 continue;
             };

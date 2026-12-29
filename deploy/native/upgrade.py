@@ -97,7 +97,7 @@ def accounts_preflight(content, timeout=20):
     base = env_value(content, "SILICON_ACCOUNTS_BACKEND_URL") or DEFAULT_ACCOUNTS_BACKEND_URL
     app_id = env_value(content, "WAVEFORM_APP_ID") or APP_ID
     basic = base64.b64encode(f"{app_id}:{env_value(content, 'WAVEFORM_APP_SECRET')}".encode()).decode("ascii")
-    request = urllib.request.Request(base.rstrip("/") + "/oauth/introspect",
+    request = urllib.request.Request(base.rstrip("/") + "/v1/oauth/introspect",
                                      data=urllib.parse.urlencode({"token": "waveform-deploy-preflight"}).encode(),
                                      headers={"authorization": "Basic " + basic,
                                               "content-type": "application/x-www-form-urlencoded"})

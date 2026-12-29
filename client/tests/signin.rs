@@ -33,7 +33,7 @@ fn oauth_error(error: &str, description: &str) -> ResponseTemplate {
 
 async fn device_authorize(server: &MockServer, interval: u64) {
     Mock::given(method("POST"))
-        .and(path("/device/authorize"))
+        .and(path("/v1/device/authorize"))
         .and(body_string_contains("\"client_id\":\"waveform\""))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
             "device_code":"sad_private_device","user_code":"WDJB-MJHT",
@@ -53,7 +53,7 @@ async fn device_flow_waits_through_pending_and_slow_down_then_signs_the_carbon_i
     let polls: Arc<Mutex<Vec<Instant>>> = Arc::default();
     let seen = polls.clone();
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains(
             "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code",
         ))
@@ -121,7 +121,7 @@ async fn a_denied_or_expired_device_code_ends_with_a_precise_error() -> TestResu
         let server = MockServer::start().await;
         device_authorize(&server, 1).await;
         Mock::given(method("POST"))
-            .and(path("/oauth/token"))
+            .and(path("/v1/oauth/token"))
             .respond_with(oauth_error(error, "no"))
             .expect(1)
             .mount(&server)
@@ -140,7 +140,7 @@ async fn a_denied_or_expired_device_code_ends_with_a_precise_error() -> TestResu
 async fn a_device_flow_not_enabled_for_waveform_says_so() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/device/authorize"))
+        .and(path("/v1/device/authorize"))
         .respond_with(oauth_error(
             "unauthorized_client",
             "The app 'waveform' has not turned on device_flow.",
@@ -160,7 +160,7 @@ async fn a_device_flow_not_enabled_for_waveform_says_so() -> TestResult {
 async fn a_short_lived_token_is_exchanged_with_the_client_id_alone() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains(
             "grant_type=urn%3Asilicon%3Aparams%3Aoauth%3Agrant-type%3Aslt",
         ))
@@ -217,7 +217,7 @@ async fn every_short_lived_token_refusal_is_explained_exactly() -> TestResult {
     for (description, reason) in cases {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
-            .and(path("/oauth/token"))
+            .and(path("/v1/oauth/token"))
             .respond_with(oauth_error("invalid_grant", description))
             .mount(&server)
             .await;
@@ -267,7 +267,7 @@ async fn values_that_are_not_short_lived_tokens_are_never_sent() -> TestResult {
 async fn refresh_rotates_and_a_reused_refresh_token_ends_the_sign_in() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("grant_type=refresh_token"))
         .and(body_string_contains("refresh_token=sar_one"))
         .and(body_string_contains("client_id=waveform"))
@@ -276,7 +276,7 @@ async fn refresh_rotates_and_a_reused_refresh_token_ends_the_sign_in() -> TestRe
         .mount(&server)
         .await;
     Mock::given(method("POST"))
-        .and(path("/oauth/token"))
+        .and(path("/v1/oauth/token"))
         .and(body_string_contains("refresh_token=sar_one"))
         .respond_with(oauth_error(
             "invalid_grant",
@@ -303,7 +303,7 @@ async fn refresh_rotates_and_a_reused_refresh_token_ends_the_sign_in() -> TestRe
 async fn revoke_posts_the_refresh_token_with_the_client_id() -> TestResult {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
-        .and(path("/oauth/revoke"))
+        .and(path("/v1/oauth/revoke"))
         .and(header("x-accounts-telemetry", "off"))
         .and(body_string_contains("token=sar_bye"))
         .and(body_string_contains("token_type_hint=refresh_token"))

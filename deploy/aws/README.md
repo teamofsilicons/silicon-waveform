@@ -62,12 +62,12 @@ python3 /opt/waveform-deploy/install.py \
 
 Activation first proves Silicon Accounts accepts Waveform's app credentials (introspecting a token that does not
 exist must answer `{"active": false}`), waits for the API's readiness route, then switches the HTTPS proxy from 503 to
-the application. Afterwards check `/health/live`, `/health/ready`, `/api/capabilities` and that
-`/api/me` refuses a request without a token, at the public hostname. For an authenticated check, sign in with the
+the application. Afterwards check `/health/live`, `/health/ready`, `/api/v1/capabilities` and that
+`/api/v1/me` refuses a request without a token, at the public hostname. For an authenticated check, sign in with the
 CLI (`waveform login`) and run `waveform me`.
 
 Silicon Accounts posts account events to `https://backend.waveform.teamofsilicons.com/webhooks/accounts`. Register it
-with `PUT /apps/waveform/webhook` and `{"url": "…/webhooks/accounts", "events": null}` (app credentials), and store
+with `PUT /v1/apps/waveform/webhook` and `{"url": "…/webhooks/accounts", "events": null}` (app credentials), and store
 the `whsec_…` secret the first save shows as `WAVEFORM_ACCOUNTS_WEBHOOK_SECRET`. `"events": null` picks every update:
 Waveform needs `custodian_change`, which the recommended picks of `silicon-apps webhook waveform set` leave out. The
 exact commands are in [`docs/migration/cutover.md`](../../docs/migration/cutover.md).

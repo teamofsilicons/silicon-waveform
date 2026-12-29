@@ -105,7 +105,7 @@ impl TestAccounts {
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "issuer": issuer,
                 "authorization_endpoint": format!("{issuer}/authorize"),
-                "token_endpoint": format!("{}/oauth/token", server.uri()),
+                "token_endpoint": format!("{}/v1/oauth/token", server.uri()),
                 "jwks_uri": format!("{}/.well-known/jwks.json", server.uri()),
             })))
             .mount(server)
@@ -150,7 +150,7 @@ impl TestAccounts {
         }
     }
 
-    /// `POST /proofs/verify` answers valid for this token.
+    /// `POST /v1/proofs/verify` answers valid for this token.
     pub async fn valid_proof(
         &self,
         token: &str,
@@ -160,7 +160,7 @@ impl TestAccounts {
     ) {
         let (uuid, kind, id) = user;
         Mock::given(method("POST"))
-            .and(path("/proofs/verify"))
+            .and(path("/v1/proofs/verify"))
             .and(body_partial_json(json!({"proof_token": token})))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "valid": true, "proof_id": format!("proof-{token}"), "kind": "user_verification",
@@ -174,10 +174,10 @@ impl TestAccounts {
             .await;
     }
 
-    /// `POST /proofs/verify` answers invalid for this token.
+    /// `POST /v1/proofs/verify` answers invalid for this token.
     pub async fn invalid_proof(&self, token: &str) {
         Mock::given(method("POST"))
-            .and(path("/proofs/verify"))
+            .and(path("/v1/proofs/verify"))
             .and(body_partial_json(json!({"proof_token": token})))
             .respond_with(
                 ResponseTemplate::new(200)
@@ -187,10 +187,10 @@ impl TestAccounts {
             .await;
     }
 
-    /// `POST /oauth/introspect` answers with `active`.
+    /// `POST /v1/oauth/introspect` answers with `active`.
     pub async fn introspection(&self, active: bool) {
         Mock::given(method("POST"))
-            .and(path("/oauth/introspect"))
+            .and(path("/v1/oauth/introspect"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"active": active})))
             .mount(&self.server)
             .await;
@@ -199,7 +199,7 @@ impl TestAccounts {
     /// Silicon Accounts ended the sign-in of this one access token.
     pub async fn sign_in_ended(&self, token: &str) {
         Mock::given(method("POST"))
-            .and(path("/oauth/introspect"))
+            .and(path("/v1/oauth/introspect"))
             .and(body_string_contains(token))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"active": false})))
             .with_priority(1)
@@ -207,28 +207,28 @@ impl TestAccounts {
             .await;
     }
 
-    /// `GET /accounts/{uuid}` and `/accounts/by-id/{id}` describe an account.
+    /// `GET /v1/accounts/{uuid}` and `/v1/accounts/by-id/{id}` describe an account.
     pub async fn account(&self, uuid: &str, kind: &str, id: &str, custodian: Option<(&str, &str)>) {
         let body = json!({
             "uuid": uuid, "kind": kind, "id": id, "display_name": id, "pfp_url": "", "status": "active",
             "custodian": custodian.map(|(uuid, id)| json!({"uuid": uuid, "id": id})),
         });
         Mock::given(method("GET"))
-            .and(path(format!("/accounts/{uuid}")))
+            .and(path(format!("/v1/accounts/{uuid}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(body.clone()))
             .mount(&self.server)
             .await;
         Mock::given(method("GET"))
-            .and(path(format!("/accounts/by-id/{id}")))
+            .and(path(format!("/v1/accounts/by-id/{id}")))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
             .mount(&self.server)
             .await;
     }
 
-    /// `POST /proofs/user-verification` issues a Briefcase proof.
+    /// `POST /v1/proofs/user-verification` issues a Briefcase proof.
     pub async fn issues_briefcase_proofs(&self) {
         Mock::given(method("POST"))
-            .and(path("/proofs/user-verification"))
+            .and(path("/v1/proofs/user-verification"))
             .respond_with(
                 ResponseTemplate::new(201)
                     .set_body_json(issued_proof("sap_briefcase-1", "sapr_briefcase-1")),
@@ -236,7 +236,7 @@ impl TestAccounts {
             .mount(&self.server)
             .await;
         Mock::given(method("POST"))
-            .and(path("/proofs/revoke"))
+            .and(path("/v1/proofs/revoke"))
             .respond_with(ResponseTemplate::new(204))
             .mount(&self.server)
             .await;

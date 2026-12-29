@@ -21,7 +21,7 @@ explanations are in the [API guide](../docs/api.md).
 | `domain/` | Checked values and rules, with no network or database |
 | `infrastructure/` | PostgreSQL, Silicon Accounts, Briefcase, FFmpeg and the four speech providers |
 
-A **text-to-speech** request (`POST /api/tts`):
+A **text-to-speech** request (`POST /api/v1/tts`):
 
 1. `api/` checks the size, the headers and the body. Speech always needs an `Idempotency-Key`.
 2. `infrastructure/authenticator.rs` checks who is calling. A Bearer token is checked here against Silicon Accounts'
@@ -30,9 +30,9 @@ A **text-to-speech** request (`POST /api/tts`):
 4. The first provider in the order makes the audio. The next one is tried only with `auto_fallback: true`.
 5. FFmpeg turns the audio into an MP3.
 6. The MP3 goes to the account's own Briefcase files. When Briefcase cannot take it, or another app asked for the
-   account, Waveform keeps it for a while and says why (`GET /api/audio/{request_id}`).
+   account, Waveform keeps it for a while and says why (`GET /api/v1/audio/{request_id}`).
 
-**Speech to text** (`POST /api/stt`) takes the link of a Briefcase file, reads it as the account and tries the
+**Speech to text** (`POST /api/v1/stt`) takes the link of a Briefcase file, reads it as the account and tries the
 providers in order until one answers.
 
 In the background it removes expired records and audio, mails bug reports, retires old API versions, and asks Silicon

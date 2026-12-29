@@ -189,7 +189,7 @@ def ensure_keys() -> dict[str, str]:
 
 def ensure_signin_setup(config: Config) -> None:
     """Makes Waveform's sign-in setup on the stack offer what local runs need (only adds; never removes)."""
-    status, app = accounts_app(config, "GET", f"/apps/{APP_ID}")
+    status, app = accounts_app(config, "GET", f"/v1/apps/{APP_ID}")
     if status != 200:
         fail(f"could not read Waveform's sign-in setup ({status}): {app}")
     current = app.get("signin_config") or {}
@@ -212,7 +212,7 @@ def ensure_signin_setup(config: Config) -> None:
         say("Waveform's sign-in setup already offers email codes, the device flow, the public client and the local callbacks")
         return
     patch["expected_version"] = app.get("config_version")
-    status, answer = accounts_app(config, "PATCH", f"/apps/{APP_ID}/signin-config", patch, idempotent=True)
+    status, answer = accounts_app(config, "PATCH", f"/v1/apps/{APP_ID}/signin-config", patch, idempotent=True)
     if status != 200:
         fail(f"could not update Waveform's sign-in setup ({status}): {answer}")
     changed = ", ".join(sorted(key for key in patch if key != "expected_version"))
@@ -221,17 +221,17 @@ def ensure_signin_setup(config: Config) -> None:
 
 def webhook_secret(config: Config, rotate: bool = False) -> str:
     """Points Waveform's webhook at the local API and answers its signing secret (kept in .mig/dev)."""
-    status, current = accounts_app(config, "GET", f"/apps/{APP_ID}/webhook")
+    status, current = accounts_app(config, "GET", f"/v1/apps/{APP_ID}/webhook")
     if status != 200:
         fail(f"could not read Waveform's webhook ({status}): {current}")
     if not rotate and WEBHOOK_SECRET.is_file() and (current or {}).get("url") == config.webhook_url \
             and (current or {}).get("events") is None:
         return WEBHOOK_SECRET.read_text().strip()
-    status, generated = accounts_app(config, "POST", f"/apps/{APP_ID}/webhook/generate-secret", idempotent=True)
+    status, generated = accounts_app(config, "POST", f"/v1/apps/{APP_ID}/webhook/generate-secret", idempotent=True)
     if status != 200 or not str((generated or {}).get("secret", "")).startswith("whsec_"):
         fail(f"could not generate a webhook secret ({status}): {generated}")
     write_secret(WEBHOOK_SECRET, generated["secret"])
-    status, saved = accounts_app(config, "PUT", f"/apps/{APP_ID}/webhook",
+    status, saved = accounts_app(config, "PUT", f"/v1/apps/{APP_ID}/webhook",
                                  {"url": config.webhook_url, "events": None}, idempotent=True)
     if status != 200:
         fail(f"could not point Waveform's webhook at {config.webhook_url} ({status}): {saved}")
@@ -304,13 +304,13 @@ def stop_pid(pid_file: Path, name: str) -> None:
 
 def ping_delivered(config: Config) -> tuple[bool, str]:
     """Asks the stack for a signed ping and waits for Waveform to accept it."""
-    status, queued = accounts_app(config, "POST", f"/apps/{APP_ID}/webhook/test", idempotent=True)
+    status, queued = accounts_app(config, "POST", f"/v1/apps/{APP_ID}/webhook/test", idempotent=True)
     if status not in (200, 201, 202):
         return False, f"test ping refused ({status}): {queued}"
     delivery = queued.get("delivery_id")
     deadline, last = time.time() + 40, None
     while time.time() < deadline:
-        status, detail = accounts_app(config, "GET", f"/apps/{APP_ID}/webhook/deliveries/{delivery}")
+        status, detail = accounts_app(config, "GET", f"/v1/apps/{APP_ID}/webhook/deliveries/{delivery}")
         if status == 200:
             last = detail
             if detail.get("status") == "delivered":
@@ -386,7 +386,7 @@ def start(config: Config, fresh: bool, stub: bool) -> None:
 
 
 def restore_webhook(config: Config) -> None:
-    status, current = accounts_app(config, "GET", f"/apps/{APP_ID}/webhook")
+    status, current = accounts_app(config, "GET", f"/v1/apps/{APP_ID}/webhook")
     if status != 200 or (current or {}).get("url") != config.webhook_url:
         return
     if not config.fake_apps:
@@ -413,7 +413,7 @@ def status(config: Config) -> None:
         pid = alive(pid_file)
         code, _ = http("GET", url, timeout=3) if pid else (0, None)
         say(f"{name}: {'running, pid ' + str(pid) + (' (healthy)' if code == 200 else ' (not answering)') if pid else 'stopped'}")
-    code, current = accounts_app(config, "GET", f"/apps/{APP_ID}/webhook")
+    code, current = accounts_app(config, "GET", f"/v1/apps/{APP_ID}/webhook")
     say(f"Waveform's webhook on the stack: {current.get('url') if code == 200 else code}")
 
 

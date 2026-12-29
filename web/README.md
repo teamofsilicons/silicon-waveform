@@ -52,7 +52,7 @@ Open `http://127.0.0.1:4160`. Register this exact origin plus `/auth/callback` i
 
 In production the addresses default to those in `lib/endpoints.ts`; elsewhere they must be set. A browser still signed in at another Silicon Accounts is signed out here, and its tokens are sent nowhere.
 
-Values are validated at server startup and read at request time, never when building, so one build serves any company. External production origins require HTTPS. Cookies use Secure and the __Host prefix on HTTPS. The proxy forwards only allowlisted headers and refreshes access tokens on the server; state-changing requests require the site's Origin. Browser paths `/api/api/...` forward to the backend's `/api/...`.
+Values are validated at server startup and read at request time, never when building, so one build serves any company. External production origins require HTTPS. Cookies use Secure and the __Host prefix on HTTPS. The proxy forwards only allowlisted headers and refreshes access tokens on the server; state-changing requests require the site's Origin. Browser paths `/api/api/v1/...` forward to the backend's `/api/v1/...`.
 
 ## Verification
 
@@ -105,7 +105,7 @@ switched; do not roll back to the old token-refresh code once these sessions are
 
 ## Things that surprise people
 
-- Paths have `api` twice: `/api/api/tts` here is `/api/tts` at the API.
+- Paths have `api` twice: `/api/api/v1/tts` here is `/api/v1/tts` at the API.
 - A new `SESSION_SECRET` signs every browser out.
 - Outside production, sign-ins are kept in `.dev/refresh-state.sqlite`. In production the server starts without a lasting
   store, but nobody can sign in until one is set ([durable browser sessions](#durable-browser-sessions)).

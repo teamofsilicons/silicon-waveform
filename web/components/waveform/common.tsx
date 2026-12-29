@@ -19,7 +19,7 @@ export const providers = {gemini:"Gemini",openai:"OpenAI",elevenlabs:"ElevenLabs
 export const options=(items:string[])=>items.map(value=>({value,label:providers[value as keyof typeof providers]??value}));
 export const accountQuery=(account:string)=>account==="me"?{}:{account};
 export function ErrorBox({error}:{error:unknown}) {if(!error)return null;const e=error as {message?:string;hint?:string;requestId?:string;status?:number};return <ErrorAlert error={{message:e.message??"Something went wrong.",hint:e.hint,requestId:e.requestId,status:e.status??0}}/>;}
-export function useVoices(){return useQuery({queryKey:["voices"],queryFn:()=>api.get<{items:Voice[]}>("/api/voice-profiles")});}
-export function usePreferences(account="me"){return useQuery({queryKey:["preferences",account],queryFn:()=>api.get<Preferences>("/api/preferences",{query:accountQuery(account)})});}
-export function AccountPicker({value,onChange}:{value:string;onChange:(value:string)=>void}) {const q=useQuery({queryKey:["silicons"],queryFn:()=>api.get<{items:Account[]}>("/api/silicons")});return <><Select label="Account" value={value} onValueChange={onChange} options={[{value:"me",label:"My account"},...(q.data?.items??[]).map(a=>({value:a.uuid,label:(a.display_name||a.id)+" · "+a.id}))]}/><ErrorBox error={q.error}/></>;}
+export function useVoices(){return useQuery({queryKey:["voices"],queryFn:()=>api.get<{items:Voice[]}>("/api/v1/voice-profiles")});}
+export function usePreferences(account="me"){return useQuery({queryKey:["preferences",account],queryFn:()=>api.get<Preferences>("/api/v1/preferences",{query:accountQuery(account)})});}
+export function AccountPicker({value,onChange}:{value:string;onChange:(value:string)=>void}) {const q=useQuery({queryKey:["silicons"],queryFn:()=>api.get<{items:Account[]}>("/api/v1/silicons")});return <><Select label="Account" value={value} onValueChange={onChange} options={[{value:"me",label:"My account"},...(q.data?.items??[]).map(a=>({value:a.uuid,label:(a.display_name||a.id)+" · "+a.id}))]}/><ErrorBox error={q.error}/></>;}
 export function date(value:string){return new Date(value).toLocaleString();}
