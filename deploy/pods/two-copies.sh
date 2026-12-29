@@ -61,14 +61,15 @@ every_call() {
   copy 1 "${quick[@]}"; copy 2 "${quick[@]}"
   step every_call
 }
-# The database of version 0.7.1 is this one without migration 21, which only adds a table.
+# The database of version 0.7.1 is this one without migration 21, which only adds a table, and 22, which only changes
+# the default voice: a test in src/control/tests.rs looks at that one, here it finds nothing left to change.
 upgrade() {
   docker rm -f $n-2 > /dev/null 2>&1 || true
   copy 1 "${quick[@]}"
   step two_copies before_update
   docker stop -t 60 $n-1 > /dev/null
   docker exec $n-db psql -U waveform -d postgres -qc "CREATE DATABASE old TEMPLATE waveform" -c "CREATE DATABASE twenty"
-  docker exec $n-db psql -U waveform -d old -v ON_ERROR_STOP=1 -qc "DROP TABLE waveform_shared_limits" -c "DELETE FROM _sqlx_migrations WHERE version=21"
+  docker exec $n-db psql -U waveform -d old -v ON_ERROR_STOP=1 -qc "DROP TABLE waveform_shared_limits" -c "DELETE FROM _sqlx_migrations WHERE version>20"
   local file number
   for file in migrations/*.sql; do
     number=${file#migrations/}

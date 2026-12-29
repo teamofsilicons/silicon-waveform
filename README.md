@@ -72,7 +72,7 @@ API: `GET /healthz` (it runs) and `GET /readyz` (it can work); `/health/live` an
 
 TTS (only the first selected provider runs unless `auto_fallback: true`):
 
-1. Gemini `gemini-3.1-flash-tts-preview`
+1. Gemini `gemini-3.8-flash-lite-tts`
 2. ElevenLabs `eleven_multilingual_v2`
 3. OpenAI `tts-1`
 

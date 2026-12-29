@@ -168,7 +168,13 @@ mod tests {
             .split("$profiles$")
             .nth(1)
             .ok_or("missing SQL catalog")?;
-        assert_eq!(profiles, serde_json::from_str::<Vec<VoiceProfile>>(seed)?);
+        // The catalog in the database is the one of migration 9 with the change of migration 22.
+        let mut stored = serde_json::from_str::<Vec<VoiceProfile>>(seed)?;
+        for profile in stored.iter_mut().filter(|p| p.id == "algieba") {
+            profile.openai_voice = "onyx".into();
+            profile.revision = 2;
+        }
+        assert_eq!(profiles, stored);
         let mut profile = profiles[0].clone();
         for speed in [0.69, 1.21, f64::NAN, f64::INFINITY] {
             profile.elevenlabs.voice_settings.speed = speed;

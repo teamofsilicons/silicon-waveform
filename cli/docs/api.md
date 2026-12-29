@@ -118,7 +118,10 @@ TTS `provider_options` accepts one provider object matching the selected first p
 {"text":"Welcome home.","provider_order":["gemini"],"auto_fallback":false,"provider_options":{"gemini":{"scene":"A quiet evening at home","director_notes":"Warm, relaxed delivery"}}}
 ```
 
-Gemini controls are `voice`, `scene`, `audio_profile`, `director_notes` and `sample_context`. ElevenLabs controls are
+Gemini controls are `voice`, `scene`, `audio_profile`, `director_notes` and `sample_context`; its model
+(`gemini-3.8-flash-lite-tts`) can't be chosen. The directions travel beside the text as its speaking style and are never
+read aloud; short ones work best. Sounds go into the text in angle brackets, such as `<laugh>` or `<short pause>`: the
+square brackets of earlier Gemini models may be read aloud. ElevenLabs controls are
 `voice_id`, `model_id`, `stability`, `similarity_boost`, `style`, `speed`, `use_speaker_boost`, `seed`,
 `previous_text`, `next_text` and `apply_text_normalization`. OpenAI controls are `voice`, `model`, `instructions` and
 `speed`; `instructions` requires `gpt-4o-mini-tts`. Unknown fields, controls for another provider, and controls
@@ -126,6 +129,9 @@ combined with automatic fallback are refused. Omitted controls use the selected 
 
 `provider_keys` (TTS and STT) is a map such as `{"gemini":"<key>"}`. A request key overrides the account's saved key
 and Waveform's key for that provider, and is never stored in preferences, history or idempotency results.
+
+Waveform asks Gemini not to keep requests and answers in the key's Google project (`store: false`), for speech and for
+transcripts. Google still keeps them for 55 days to find abuse, as it does for every caller of its Gemini API.
 
 Provider failures return a safe `error.message` with `provider`, `reason` and `provider_status`, alongside `code`
 and `request_id`, so the caller can choose another provider.

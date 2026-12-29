@@ -68,9 +68,9 @@ pub(crate) fn legacy_key_context(org: &str, storage_key: Uuid, provider: &str) -
 
 impl ControlState {
     /// Creates the account's `@` preferences row on first use: from its newest
-    /// legacy row when there is one, else with Waveform's default voice.
+    /// legacy row when there is one. What the account never chose stays empty and follows Waveform's default.
     pub(super) async fn ensure_preferences(&self, storage_key: Uuid) -> Result<(), ControlError> {
-        sqlx::query("INSERT INTO waveform_account_preferences(plane_id, org_id, actor_id, tts_order, stt_order, voice_profile) SELECT d.plane_id, $2, $3, legacy.tts_order, legacy.stt_order, COALESCE(legacy.voice_profile, d.voice_profile) FROM waveform_provider_defaults d LEFT JOIN LATERAL (SELECT tts_order, stt_order, voice_profile FROM waveform_account_preferences p WHERE p.plane_id = d.plane_id AND p.actor_id = $3 AND p.org_id <> $2 ORDER BY p.updated_at DESC LIMIT 1) legacy ON true WHERE d.plane_id = $1 ON CONFLICT (plane_id, org_id, actor_id) DO NOTHING")
+        sqlx::query("INSERT INTO waveform_account_preferences(plane_id, org_id, actor_id, tts_order, stt_order, voice_profile) SELECT d.plane_id, $2, $3, legacy.tts_order, legacy.stt_order, legacy.voice_profile FROM waveform_provider_defaults d LEFT JOIN LATERAL (SELECT tts_order, stt_order, voice_profile FROM waveform_account_preferences p WHERE p.plane_id = d.plane_id AND p.actor_id = $3 AND p.org_id <> $2 ORDER BY p.updated_at DESC LIMIT 1) legacy ON true WHERE d.plane_id = $1 ON CONFLICT (plane_id, org_id, actor_id) DO NOTHING")
             .bind(Uuid::nil())
             .bind(ACCOUNT_SCOPE)
             .bind(storage_key)

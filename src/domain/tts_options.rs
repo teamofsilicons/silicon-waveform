@@ -21,7 +21,7 @@ pub struct TtsProviderOptions {
     pub openai: Option<OpenAiTtsOptions>,
 }
 
-/// Gemini instructions become labeled prompt sections before the transcript.
+/// Gemini directions travel beside the text, never inside it.
 #[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct GeminiTtsOptions {
@@ -208,28 +208,20 @@ impl GeminiTtsOptions {
         Ok(())
     }
 
-    /// Renders the provider's documented prompt sections without altering text.
+    /// Puts the directions into the one `style` text the speech models take. The delivery comes first and as it is,
+    /// because that is what Google means by a style; the others say what they are.
     #[must_use]
-    pub fn prompt(&self, transcript: &str) -> String {
-        let mut prompt = String::new();
-        for (heading, value) in [
-            ("# AUDIO PROFILE", &self.audio_profile),
-            ("## THE SCENE", &self.scene),
-            ("### DIRECTOR'S NOTES", &self.director_notes),
-            ("### SAMPLE CONTEXT", &self.sample_context),
-        ] {
-            if let Some(value) = value {
-                prompt.push_str(heading);
-                prompt.push('\n');
-                prompt.push_str(value);
-                prompt.push_str("\n\n");
-            }
-        }
-        if !prompt.is_empty() {
-            prompt.push_str("#### TRANSCRIPT\n");
-        }
-        prompt.push_str(transcript);
-        prompt
+    pub fn style(&self) -> Option<String> {
+        let lines: Vec<String> = [
+            ("", &self.director_notes),
+            ("Speaker: ", &self.audio_profile),
+            ("Scene: ", &self.scene),
+            ("Context: ", &self.sample_context),
+        ]
+        .into_iter()
+        .filter_map(|(label, value)| value.as_ref().map(|value| format!("{label}{value}")))
+        .collect();
+        (!lines.is_empty()).then(|| lines.join("\n"))
     }
 }
 
@@ -351,10 +343,13 @@ mod tests {
                 serde_json::from_value(json!({"elevenlabs":settings}))?;
             assert!(options.validate_for(ProviderName::ElevenLabs).is_err());
         }
-        assert!(
-            serde_json::from_value::<TtsProviderOptions>(json!({"gemini":{"unsupported":true}}))
-                .is_err()
-        );
+        // A caller can't choose Gemini's model, neither the old one nor the present one.
+        for unknown in [
+            json!({"gemini":{"unsupported":true}}),
+            json!({"gemini":{"model":"gemini-3.1-flash-tts-preview"}}),
+        ] {
+            assert!(serde_json::from_value::<TtsProviderOptions>(unknown).is_err());
+        }
         Ok(())
     }
 
@@ -381,17 +376,21 @@ mod tests {
     }
 
     #[test]
-    fn gemini_directions_are_distinct_from_the_transcript() {
+    fn gemini_directions_become_one_style_with_the_delivery_first() {
         let options = GeminiTtsOptions {
             scene: Some("A quiet library".into()),
             director_notes: Some("Speak softly".into()),
             ..Default::default()
         };
         assert_eq!(
-            options.prompt("Hello."),
-            "## THE SCENE\nA quiet library\n\n### DIRECTOR'S NOTES\nSpeak softly\n\n#### TRANSCRIPT\nHello."
+            options.style().as_deref(),
+            Some("Speak softly\nScene: A quiet library")
         );
-        assert_eq!(GeminiTtsOptions::default().prompt("Hello."), "Hello.");
+        let voice_only = GeminiTtsOptions {
+            voice: Some("Puck".into()),
+            ..Default::default()
+        };
+        assert_eq!(voice_only.style(), None);
         assert!(!format!("{options:?}").contains("quiet library"));
         assert!(
             GeminiTtsOptions {

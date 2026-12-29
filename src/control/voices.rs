@@ -76,7 +76,7 @@ impl crate::application::ports::VoiceProfileStore for ControlState {
         let unavailable = || WaveformError::DependencyUnavailable {
             dependency: Dependency::VoiceProfiles,
         };
-        // An account's default voice is assigned the first time it uses Waveform.
+        // Takes over a choice from before Silicon Accounts. Without any choice, Waveform's default speaks.
         self.ensure_preferences(actor.actor.id.as_uuid())
             .await
             .map_err(|_| unavailable())?;

@@ -20,10 +20,25 @@ use super::{
     common::TransientRetryBudget, map_provider_error, media_filename, transcription_result,
 };
 
-/// Exact Gemini TTS preview model used by Waveform.
-pub const GEMINI_TTS_MODEL: &str = "gemini-3.1-flash-tts-preview";
+/// Gemini speech model used by Waveform.
+pub const GEMINI_TTS_MODEL: &str = "gemini-3.8-flash-lite-tts";
+/// Speech models that take directions inside the text. The current ones would be asked in a form these don't
+/// document, and would read such directions aloud, so the settings refuse these names.
+pub const GEMINI_RETIRED_TTS_MODELS: [&str; 3] = [
+    "gemini-3.1-flash-tts-preview",
+    "gemini-2.5-flash-preview-tts",
+    "gemini-2.5-pro-preview-tts",
+];
 /// Exact Gemini unary transcription model used by Waveform.
 pub const GEMINI_STT_MODEL: &str = "gemini-3.5-transcribe";
+
+/// Sample rate Waveform asks for: the models' own.
+const TTS_SAMPLE_RATE: u32 = 24_000;
+/// Languages Waveform accepts that Google doesn't list for the speech model. Their hint isn't sent: the model finds
+/// the language itself.
+const TTS_LANGUAGES_WITHOUT_HINT: [&str; 15] = [
+    "fi", "kok", "la", "lb", "lt", "mg", "my", "sd", "sl", "sq", "sv", "sw", "th", "uk", "ur",
+];
 
 const UPLOAD_URL_HEADER: &str = "x-goog-upload-url";
 const FILE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
@@ -96,18 +111,41 @@ impl GeminiProvider {
     ) -> Result<AudioArtifact, ProviderError> {
         let _permit = self.tts_runtime.try_acquire()?;
         let url = self.tts_runtime.url("v1beta/interactions")?;
-        let prompt = options.map(|options| options.prompt(text));
+        let style = options.and_then(GeminiTtsOptions::style);
         let body = GeminiTtsRequest {
             model: &self.tts_model,
-            input: prompt.as_deref().unwrap_or(text),
-            response_format: GeminiResponseFormat { kind: "audio" },
+            store: false,
+            input: [GeminiUserInput {
+                kind: "user_input",
+                content: [GeminiTextInput {
+                    kind: "text",
+                    text,
+                    annotations: style
+                        .as_deref()
+                        .map(|style| GeminiSpeechMetadata {
+                            kind: "speech_metadata",
+                            style,
+                        })
+                        .into_iter()
+                        .collect(),
+                }],
+            }],
+            // Without a type the 3.8 models answer with a WAV file.
+            response_format: GeminiResponseFormat {
+                kind: "audio",
+                mime_type: "audio/l16",
+                sample_rate: TTS_SAMPLE_RATE,
+            },
             generation_config: GeminiTtsGenerationConfig {
                 speech_config: [GeminiSpeechConfig {
                     voice: options
                         .and_then(|options| options.voice.as_deref())
                         .or(voice)
                         .unwrap_or(&self.voice),
-                    language,
+                    language: language.filter(|language| {
+                        let primary = language.split('-').next().unwrap_or_default();
+                        !TTS_LANGUAGES_WITHOUT_HINT.contains(&primary)
+                    }),
                 }],
             },
         };
@@ -296,6 +334,7 @@ impl GeminiProvider {
             .collect::<Vec<_>>();
         let body = GeminiSttRequest {
             model: &self.stt_model,
+            store: false,
             input: [GeminiAudioInput {
                 kind: "audio",
                 uri: &file.uri,
@@ -524,7 +563,7 @@ fn parse_completed_interaction(body: &[u8]) -> Result<GeminiInteraction, Provide
 fn audio_media_type(content: &GeminiContent) -> String {
     let base = content.mime_type.as_deref().unwrap_or("audio/l16");
     if base.eq_ignore_ascii_case("audio/l16") {
-        let rate = content.sample_rate.unwrap_or(24_000);
+        let rate = content.sample_rate.unwrap_or(TTS_SAMPLE_RATE);
         let channels = content.channels.unwrap_or(1);
         format!("audio/L16;codec=pcm;rate={rate};channels={channels}")
     } else {
@@ -566,15 +605,43 @@ fn gemini_language_hint(language: &str) -> &str {
 #[derive(Serialize)]
 struct GeminiTtsRequest<'a> {
     model: &'a str,
-    input: &'a str,
+    /// `false`: Google doesn't keep the text and the speech as a stored interaction (55 days otherwise).
+    store: bool,
+    input: [GeminiUserInput<'a>; 1],
     response_format: GeminiResponseFormat,
     generation_config: GeminiTtsGenerationConfig<'a>,
+}
+
+#[derive(Serialize)]
+struct GeminiUserInput<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    content: [GeminiTextInput<'a>; 1],
+}
+
+/// The text is spoken word for word. Directions belong into the annotation.
+#[derive(Serialize)]
+struct GeminiTextInput<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    text: &'a str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    annotations: Vec<GeminiSpeechMetadata<'a>>,
+}
+
+#[derive(Serialize)]
+struct GeminiSpeechMetadata<'a> {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    style: &'a str,
 }
 
 #[derive(Serialize)]
 struct GeminiResponseFormat {
     #[serde(rename = "type")]
     kind: &'static str,
+    mime_type: &'static str,
+    sample_rate: u32,
 }
 
 #[derive(Serialize)]
@@ -602,6 +669,8 @@ struct GeminiUploadFileMetadata<'a> {
 #[derive(Serialize)]
 struct GeminiSttRequest<'a> {
     model: &'a str,
+    /// As for speech: no stored transcript at Google.
+    store: bool,
     input: [GeminiAudioInput<'a>; 1],
     generation_config: GeminiSttGenerationConfig<'a>,
 }
@@ -690,30 +759,58 @@ mod tests {
         ))
     }
 
+    /// The request for a speech, as Google documents it for the 3.8 speech models.
+    fn speech_request(
+        content: &serde_json::Value,
+        speech_config: &serde_json::Value,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "model": "gemini-3.8-flash-lite-tts",
+            "store": false,
+            "input": [{"type": "user_input", "content": [content]}],
+            "response_format": {"type": "audio", "mime_type": "audio/l16", "sample_rate": 24000},
+            "generation_config": {"speech_config": [speech_config]}
+        })
+    }
+
+    /// The whole answer in the documented shape, not only the parts Waveform reads.
+    fn interaction_answer(model: &str, content: &serde_json::Value) -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "created": "2026-12-29T10:00:00Z",
+            "id": "v1_unit_test",
+            "model": model,
+            "object": "interaction",
+            "status": "completed",
+            "steps": [{"type": "model_output", "content": [content]}],
+            "updated": "2026-12-29T10:00:02Z",
+            "usage": {"total_input_tokens": 2, "total_output_tokens": 50, "total_tokens": 52}
+        }))
+    }
+
+    fn pcm_answer() -> ResponseTemplate {
+        interaction_answer(
+            GEMINI_TTS_MODEL,
+            &serde_json::json!({
+                "type": "audio",
+                "data": STANDARD.encode([1, 2, 3, 4]),
+                "mime_type": "audio/l16",
+                "sample_rate": 24000,
+                "channels": 1
+            }),
+        )
+    }
+
     #[tokio::test]
     async fn tts_uses_interactions_model_and_decodes_inline_audio() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/v1beta/interactions"))
             .and(header("x-goog-api-key", "unit-test-key"))
-            .and(body_json(serde_json::json!({
-                "model": GEMINI_TTS_MODEL,
-                "input": "hello",
-                "response_format": {"type": "audio"},
-                "generation_config": {"speech_config": [{
-                    "voice": "Puck", "language": "en"
-                }]}
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "status": "completed",
-                "steps": [{"content": [{
-                    "type": "audio",
-                    "data": STANDARD.encode([1, 2, 3, 4]),
-                    "mime_type": "audio/l16",
-                    "sample_rate": 24000,
-                    "channels": 1
-                }]}]
-            })))
+            .and(body_json(speech_request(
+                &serde_json::json!({"type": "text", "text": "hello"}),
+                &serde_json::json!({"voice": "Puck", "language": "en"}),
+            )))
+            .respond_with(pcm_answer())
             .mount(&server)
             .await;
         let Some(provider) = provider(&server) else {
@@ -766,20 +863,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tts_renders_scene_and_direction_with_a_voice_override()
+    async fn tts_sends_directions_beside_the_text_with_a_voice_override()
     -> Result<(), Box<dyn std::error::Error>> {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/v1beta/interactions"))
-            .and(body_json(serde_json::json!({
-                "model": GEMINI_TTS_MODEL,
-                "input": "# AUDIO PROFILE\nA calm narrator\n\n## THE SCENE\nA quiet library\n\n### DIRECTOR'S NOTES\nWhisper slowly\n\n### SAMPLE CONTEXT\nThe room has fallen silent\n\n#### TRANSCRIPT\nHello.",
-                "response_format": {"type":"audio"},
-                "generation_config": {"speech_config":[{"voice":"Kore"}]}
-            })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "status":"completed", "steps":[{"content":[{"type":"audio","data":STANDARD.encode([1,2,3,4]),"mime_type":"audio/l16","sample_rate":24000,"channels":1}]}]
-            })))
+            .and(body_json(speech_request(
+                &serde_json::json!({
+                    "type": "text",
+                    "text": "Hello.",
+                    "annotations": [{
+                        "type": "speech_metadata",
+                        "style": "Whisper slowly\nSpeaker: A calm narrator\nScene: A quiet library\nContext: The room has fallen silent"
+                    }]
+                }),
+                &serde_json::json!({"voice": "Kore"}),
+            )))
+            .respond_with(pcm_answer())
             .expect(1).mount(&server).await;
         let provider = provider(&server).ok_or("invalid fixture provider")?;
         TextToSpeechProvider::synthesize(
@@ -803,6 +903,78 @@ mod tests {
             RequestId::new(uuid::Uuid::new_v4())?,
         )
         .await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn tts_leaves_out_a_language_google_does_not_list()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(body_json(speech_request(
+                &serde_json::json!({"type": "text", "text": "Hej."}),
+                &serde_json::json!({"voice": "Kore"}),
+            )))
+            .respond_with(pcm_answer())
+            .expect(1)
+            .mount(&server)
+            .await;
+        let provider = provider(&server).ok_or("invalid fixture provider")?;
+        provider
+            .synthesize_audio("Hej.", Some("sv-SE"), None, None)
+            .await?;
+        let accepted = crate::domain::capabilities::TTS_LANGUAGE_HINTS;
+        assert!(TTS_LANGUAGES_WITHOUT_HINT.iter().all(|without| {
+            accepted
+                .iter()
+                .any(|language| language.as_str() == *without)
+        }));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn tts_reads_the_type_of_the_audio_from_the_answer()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(interaction_answer(
+                GEMINI_TTS_MODEL,
+                &serde_json::json!({
+                    "type": "audio", "data": STANDARD.encode(b"RIFF"), "mime_type": "audio/wav"
+                }),
+            ))
+            .mount(&server)
+            .await;
+        let provider = provider(&server).ok_or("invalid fixture provider")?;
+        let audio = provider
+            .synthesize_audio("Hello.", None, None, None)
+            .await?;
+        assert_eq!(
+            audio.format(),
+            crate::domain::media::ProviderAudioFormat::Wav
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_model_google_switched_off_is_a_rejected_request()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({
+                "error": {"code": "not_found", "message": "Model not found."}
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let provider = provider(&server).ok_or("invalid fixture provider")?;
+        let error = provider
+            .synthesize_audio("Hello.", None, None, None)
+            .await
+            .err()
+            .ok_or("expected provider failure")?;
+        assert_eq!(error.kind, ProviderErrorKind::Rejected);
+        assert_eq!(error.status, Some(404));
         Ok(())
     }
 
@@ -843,7 +1015,8 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/v1beta/interactions"))
             .and(body_json(serde_json::json!({
-                "model": GEMINI_STT_MODEL,
+                "model": "gemini-3.5-transcribe",
+                "store": false,
                 "input": [{
                     "type": "audio",
                     "uri": "https://files.example/test",
@@ -853,10 +1026,10 @@ mod tests {
                     "language_codes": ["fr-FR"]
                 }}
             })))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "status": "completed",
-                "steps": [{"content": [{"type": "text", "text": "bonjour"}]}]
-            })))
+            .respond_with(interaction_answer(
+                GEMINI_STT_MODEL,
+                &serde_json::json!({"type": "text", "text": "bonjour"}),
+            ))
             .mount(&server)
             .await;
         Mock::given(method("DELETE"))

@@ -341,7 +341,7 @@ impl crate::application::ports::VoiceProfileStore for Profiles {
                 .map_err(|_| WaveformError::Internal)?;
         profiles
             .into_iter()
-            .find(|p| p.id == requested.unwrap_or("kore"))
+            .find(|p| p.id == requested.unwrap_or("algieba"))
             .ok_or(WaveformError::InvalidRequest)
     }
 }
@@ -704,7 +704,7 @@ async fn profile_follows_default_override_fallback_and_proof_actor()
             serde_json::from_str(include_str!("../domain/voice_profiles.json"))?;
         let expected = profiles
             .iter()
-            .find(|p| p.id == selected.unwrap_or("kore"))
+            .find(|p| p.id == selected.unwrap_or("algieba"))
             .ok_or("profile")?;
         assert_eq!(result.voice_profile, Some(expected.into()));
         let calls = lock(&store.calls);
