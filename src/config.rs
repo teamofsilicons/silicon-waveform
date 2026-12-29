@@ -16,7 +16,10 @@ use url::Url;
 
 use crate::{
     endpoints,
-    infrastructure::providers::{GEMINI_RETIRED_TTS_MODELS, GEMINI_STT_MODEL, GEMINI_TTS_MODEL},
+    infrastructure::providers::{
+        GEMINI_RETIRED_TTS_MODELS, GEMINI_STT_MODEL, GEMINI_TTS_MODEL, OPENAI_RETIRED_TTS_MODELS,
+        OPENAI_TTS_MODEL,
+    },
 };
 
 const MAX_TEXT_CHARS: usize = 4_096;
@@ -973,6 +976,19 @@ fn load_elevenlabs(source: &impl EnvironmentSource) -> Result<ElevenLabsSettings
 }
 
 fn load_openai(source: &impl EnvironmentSource) -> Result<OpenAiSettings, SettingsError> {
+    let tts_model = bounded_value_or(
+        source,
+        "WAVEFORM_OPENAI_TTS_MODEL",
+        OPENAI_TTS_MODEL,
+        1,
+        256,
+    )?;
+    if OPENAI_RETIRED_TTS_MODELS.contains(&tts_model.as_str()) {
+        return Err(invalid(
+            "WAVEFORM_OPENAI_TTS_MODEL",
+            format!("Waveform no longer speaks with this model; use {OPENAI_TTS_MODEL}"),
+        ));
+    }
     Ok(OpenAiSettings {
         api_key: optional_secret(source, "WAVEFORM_OPENAI_API_KEY", 1, MAX_SECRET_CHARS)?,
         base_url: http_url_or(
@@ -980,7 +996,7 @@ fn load_openai(source: &impl EnvironmentSource) -> Result<OpenAiSettings, Settin
             "WAVEFORM_OPENAI_BASE_URL",
             "https://api.openai.com/v1",
         )?,
-        tts_model: bounded_value_or(source, "WAVEFORM_OPENAI_TTS_MODEL", "tts-1", 1, 256)?,
+        tts_model,
         stt_model: bounded_value_or(
             source,
             "WAVEFORM_OPENAI_STT_MODEL",
@@ -988,7 +1004,7 @@ fn load_openai(source: &impl EnvironmentSource) -> Result<OpenAiSettings, Settin
             1,
             256,
         )?,
-        voice: bounded_value_or(source, "WAVEFORM_OPENAI_TTS_VOICE", "onyx", 1, 128)?,
+        voice: bounded_value_or(source, "WAVEFORM_OPENAI_TTS_VOICE", "cedar", 1, 128)?,
         tts_timeout: duration_seconds(source, "WAVEFORM_OPENAI_TTS_TIMEOUT_SECONDS", 45, 1, 120)?,
         stt_timeout: duration_seconds(source, "WAVEFORM_OPENAI_STT_TIMEOUT_SECONDS", 120, 1, 300)?,
         max_concurrency: nonzero_usize(source, "WAVEFORM_OPENAI_MAX_CONCURRENCY", 16, 1_024)?,
@@ -1985,6 +2001,23 @@ mod tests {
                 "invalid environment variable WAVEFORM_GEMINI_TTS_MODEL: Waveform no longer speaks with this model; use gemini-3.8-flash-lite-tts"
             )
         );
+
+        let mut environment = TestEnvironment::valid();
+        let openai = Settings::from_source(&environment)?.providers.openai;
+        assert_eq!(openai.tts_model, "gpt-realtime-2.1-mini");
+        assert_eq!(openai.stt_model, "gpt-transcribe");
+        for retired in ["tts-1", "tts-1-hd", "gpt-4o-mini-tts"] {
+            environment.set("WAVEFORM_OPENAI_TTS_MODEL", retired);
+            let refused = Settings::from_source(&environment)
+                .err()
+                .map(|error| error.to_string());
+            assert_eq!(
+                refused.as_deref(),
+                Some(
+                    "invalid environment variable WAVEFORM_OPENAI_TTS_MODEL: Waveform no longer speaks with this model; use gpt-realtime-2.1-mini"
+                )
+            );
+        }
         Ok(())
     }
 

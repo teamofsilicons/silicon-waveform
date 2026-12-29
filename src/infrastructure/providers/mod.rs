@@ -5,6 +5,9 @@ mod deepgram;
 mod elevenlabs;
 mod gemini;
 mod openai;
+mod reading;
+#[cfg(test)]
+pub(crate) mod realtime_stand_in;
 
 pub use common::{
     PROVIDER_RETRY_AFTER_CAP, PROVIDER_RETRY_BASE_DELAY, PROVIDER_RETRY_MAX_JITTER,
@@ -15,7 +18,9 @@ pub use elevenlabs::{ELEVENLABS_MODEL, ElevenLabsConfig, ElevenLabsProvider};
 pub use gemini::{
     GEMINI_RETIRED_TTS_MODELS, GEMINI_STT_MODEL, GEMINI_TTS_MODEL, GeminiConfig, GeminiProvider,
 };
-pub use openai::{OPENAI_STT_MODEL, OPENAI_TTS_MODEL, OpenAiConfig, OpenAiProvider};
+pub use openai::{
+    OPENAI_RETIRED_TTS_MODELS, OPENAI_STT_MODEL, OPENAI_TTS_MODEL, OpenAiConfig, OpenAiProvider,
+};
 
 use std::str::FromStr;
 

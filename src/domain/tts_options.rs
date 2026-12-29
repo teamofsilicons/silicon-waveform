@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::provider::ProviderName;
+use super::{provider::ProviderName, voice::is_openai_voice};
 
 /// Controls for one selected TTS provider; omitted values retain voice defaults.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -81,20 +81,20 @@ pub struct ElevenLabsTtsOptions {
     pub apply_text_normalization: Option<String>,
 }
 
-/// `OpenAI` controls for a selected speech model.
+/// `OpenAI` controls for one speech.
 #[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct OpenAiTtsOptions {
-    /// Built-in voice supported by the selected model.
+    /// Built-in voice. `onyx`, `nova` and `fable` are gone at `OpenAI`; the nearest voice speaks instead.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice: Option<String>,
-    /// tts-1, tts-1-hd, or gpt-4o-mini-tts.
+    /// Accepted for older callers: whatever it names, Waveform's one `OpenAI` model speaks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// Vocal performance instructions, requiring gpt-4o-mini-tts explicitly.
+    /// How to speak. It can't change the words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
-    /// Speaking rate, from 0.25 through 4.
+    /// Speaking rate, from 0.25 through 1.5.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speed: Option<f64>,
 }
@@ -264,35 +264,28 @@ impl ElevenLabsTtsOptions {
 
 impl OpenAiTtsOptions {
     fn validate(&self) -> Result<(), &'static str> {
-        if self
-            .model
-            .as_deref()
-            .is_some_and(|v| !matches!(v, "tts-1" | "tts-1-hd" | "gpt-4o-mini-tts"))
-        {
-            return Err("OpenAI model must be tts-1, tts-1-hd or gpt-4o-mini-tts.");
-        }
-        if self.instructions.is_some() && self.model.as_deref() != Some("gpt-4o-mini-tts") {
+        if self.model.as_deref().is_some_and(|v| {
+            !matches!(
+                v,
+                "gpt-realtime-2.1-mini" | "tts-1" | "tts-1-hd" | "gpt-4o-mini-tts"
+            )
+        }) {
             return Err(
-                "OpenAI instructions require model gpt-4o-mini-tts explicitly; tts-1 and tts-1-hd do not support them.",
+                "OpenAI model must be gpt-realtime-2.1-mini. The earlier names tts-1, tts-1-hd and gpt-4o-mini-tts are accepted and mean the same.",
             );
         }
-        if !valid_text(self.instructions.as_deref(), 4096) || !valid_range(self.speed, 0.25, 4.0) {
+        if !valid_text(self.instructions.as_deref(), 4096) {
+            return Err("OpenAI instructions must contain 1–4096 characters without NUL.");
+        }
+        if !valid_range(self.speed, 0.25, 1.5) {
             return Err(
-                "OpenAI instructions must contain 1–4096 characters without NUL; speed must be 0.25–4.",
+                "OpenAI speed must be 0.25–1.5. Its current speech model doesn't speak faster than 1.5.",
             );
         }
-        if let Some(voice) = self.voice.as_deref() {
-            let legacy = matches!(
-                voice,
-                "alloy" | "ash" | "coral" | "echo" | "fable" | "onyx" | "nova" | "sage" | "shimmer"
+        if self.voice.as_deref().is_some_and(|v| !is_openai_voice(v)) {
+            return Err(
+                "OpenAI voice must be alloy, ash, ballad, cedar, coral, echo, marin, sage, shimmer or verse.",
             );
-            let modern = self.model.as_deref() == Some("gpt-4o-mini-tts")
-                && matches!(voice, "ballad" | "verse" | "marin" | "cedar");
-            if !legacy && !modern {
-                return Err(
-                    "OpenAI voice is not supported by the selected model; newer voices require gpt-4o-mini-tts explicitly.",
-                );
-            }
         }
         Ok(())
     }
@@ -354,24 +347,37 @@ mod tests {
     }
 
     #[test]
-    fn openai_instructions_and_voices_require_the_correct_model()
+    fn openai_takes_the_earlier_names_and_its_present_bounds()
     -> Result<(), Box<dyn std::error::Error>> {
-        for model in [None, Some("tts-1"), Some("tts-1-hd")] {
-            let options = TtsProviderOptions {
-                openai: Some(OpenAiTtsOptions {
-                    model: model.map(str::to_owned),
-                    instructions: Some("Speak softly".into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
-            assert!(options.validate_for(ProviderName::OpenAi).is_err());
+        let check = |settings: serde_json::Value| -> Result<_, serde_json::Error> {
+            let options: TtsProviderOptions = serde_json::from_value(json!({"openai": settings}))?;
+            assert!(!format!("{options:?}").contains("Speak softly"));
+            Ok(options.validate_for(ProviderName::OpenAi))
+        };
+        for accepted in [
+            json!({"instructions":"Speak softly"}),
+            json!({"model":"tts-1","instructions":"Speak softly","voice":"onyx"}),
+            json!({"model":"tts-1-hd","voice":"nova","speed":0.25}),
+            json!({"model":"gpt-4o-mini-tts","voice":"fable","speed":1.5}),
+            json!({"model":"gpt-realtime-2.1-mini","voice":"cedar"}),
+            json!({"voice":"verse"}),
+        ] {
+            assert_eq!(check(accepted)?, Ok(()));
         }
-        let options: TtsProviderOptions = serde_json::from_value(
-            json!({"openai":{"model":"gpt-4o-mini-tts","voice":"marin","instructions":"Speak softly","speed":0.25}}),
-        )?;
-        assert_eq!(options.validate_for(ProviderName::OpenAi), Ok(()));
-        assert!(!format!("{options:?}").contains("Speak softly"));
+        assert_eq!(
+            check(json!({"speed":1.51}))?,
+            Err(
+                "OpenAI speed must be 0.25–1.5. Its current speech model doesn't speak faster than 1.5."
+            )
+        );
+        for refused in [
+            json!({"speed":0.2}),
+            json!({"voice":"kore"}),
+            json!({"model":"gpt-9"}),
+            json!({"instructions":" "}),
+        ] {
+            assert!(check(refused)?.is_err());
+        }
         Ok(())
     }
 

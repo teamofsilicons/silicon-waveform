@@ -59,7 +59,7 @@ paths:
       summary: Convert text to speech
       description: |
         Runs the account's provider order (Gemini 3.8 Flash-Lite TTS, ElevenLabs Multilingual v2, then
-        OpenAI tts-1 by default; fallback is off unless `auto_fallback` is true), normalizes to MP3 and stores
+        OpenAI gpt-realtime-2.1-mini by default; fallback is off unless `auto_fallback` is true), normalizes to MP3 and stores
         it in the account's Briefcase files (`storage.status` = `stored`, `file_url`). If Waveform cannot store
         it there, or another app called with a proof, the MP3 is held by Waveform (`storage.status` = `held`,
         `audio_url`, `storage.reason`). A completed idempotent retry re-checks access to the stored file and
@@ -927,7 +927,7 @@ components:
         revision: { type: integer, minimum: 1 }
         auditioned: { type: boolean, description: Whether a listening review has confirmed the cross-provider mapping }
         gemini_voice: { type: string }
-        openai_voice: { type: string, enum: [alloy, ash, coral, echo, fable, onyx, nova, sage, shimmer] }
+        openai_voice: { type: string, enum: [alloy, ash, ballad, cedar, coral, echo, marin, sage, shimmer, verse] }
         elevenlabs:
           type: object
           required: [voice_id, model_id, voice_settings]
@@ -1002,10 +1002,16 @@ components:
       type: object
       additionalProperties: false
       properties:
-        voice: { type: string, description: Built-in voice supported by the selected model }
-        model: { type: string, enum: [tts-1, tts-1-hd, gpt-4o-mini-tts] }
-        instructions: { type: string, minLength: 1, maxLength: 4096, description: Requires model gpt-4o-mini-tts explicitly }
-        speed: { type: number, minimum: 0.25, maximum: 4 }
+        voice:
+          type: string
+          enum: [alloy, ash, ballad, cedar, coral, echo, marin, sage, shimmer, verse, onyx, nova, fable]
+          description: Built-in voice. onyx, nova and fable are gone at OpenAI; cedar, shimmer and echo speak instead.
+        model:
+          type: string
+          enum: [gpt-realtime-2.1-mini, tts-1, tts-1-hd, gpt-4o-mini-tts]
+          description: OpenAI has one speech model. The three earlier names are accepted and mean the same.
+        instructions: { type: string, minLength: 1, maxLength: 4096, description: How to speak. It never changes the words. }
+        speed: { type: number, minimum: 0.25, maximum: 1.5 }
 
     TTSRequest:
       type: object

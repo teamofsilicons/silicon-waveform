@@ -18,7 +18,7 @@ pub struct VoiceProfile {
     pub auditioned: bool,
     /// Gemini prebuilt voice name.
     pub gemini_voice: String,
-    /// `OpenAI` tts-1 voice name.
+    /// `OpenAI` voice name.
     pub openai_voice: String,
     /// `ElevenLabs` voice and delivery parameters.
     pub elevenlabs: ElevenLabsVoice,
@@ -57,10 +57,40 @@ pub struct ElevenLabsVoiceSettings {
 pub enum ProviderVoice {
     /// Gemini prebuilt voice.
     Gemini(String),
-    /// `OpenAI` tts-1 voice.
+    /// `OpenAI` voice.
     OpenAi(String),
     /// `ElevenLabs` voice and delivery settings.
     ElevenLabs(ElevenLabsVoice),
+}
+
+/// Whether `OpenAI` speaks with this voice, or did until 6 January 2027.
+#[must_use]
+pub fn is_openai_voice(voice: &str) -> bool {
+    matches!(
+        openai_realtime_voice(voice),
+        "alloy"
+            | "ash"
+            | "ballad"
+            | "cedar"
+            | "coral"
+            | "echo"
+            | "marin"
+            | "sage"
+            | "shimmer"
+            | "verse"
+    )
+}
+
+/// The voice that speaks when `voice` is asked for. Three older ones don't exist in the Realtime API; the voice with
+/// the nearest pitch in `OpenAI`'s own samples takes their place.
+#[must_use]
+pub fn openai_realtime_voice(voice: &str) -> &str {
+    match voice {
+        "onyx" => "cedar",
+        "fable" => "echo",
+        "nova" => "shimmer",
+        other => other,
+    }
 }
 
 /// Validates the stable profile slug without consulting provider catalogs.
@@ -83,10 +113,7 @@ impl VoiceProfile {
             && !self.gemini_voice.is_empty()
             && self.gemini_voice.len() <= 64
             && self.gemini_voice.bytes().all(|b| b.is_ascii_alphabetic())
-            && [
-                "alloy", "ash", "coral", "echo", "fable", "onyx", "nova", "sage", "shimmer",
-            ]
-            .contains(&self.openai_voice.as_str())
+            && is_openai_voice(&self.openai_voice)
             && self.elevenlabs.model_id == "eleven_multilingual_v2"
             && !self.elevenlabs.voice_id.is_empty()
             && self.elevenlabs.voice_id.len() <= 128
@@ -175,6 +202,12 @@ mod tests {
             profile.revision = 2;
         }
         assert_eq!(profiles, stored);
+        // Stored profiles still name voices that are gone; every one of them has a voice that isn't.
+        for profile in &profiles {
+            let voice = openai_realtime_voice(&profile.openai_voice);
+            assert!(!matches!(voice, "onyx" | "fable" | "nova"));
+        }
+        assert!(!is_openai_voice("Cedar") && !is_openai_voice(""));
         let mut profile = profiles[0].clone();
         for speed in [0.69, 1.21, f64::NAN, f64::INFINITY] {
             profile.elevenlabs.voice_settings.speed = speed;
