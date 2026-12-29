@@ -225,7 +225,7 @@ async fn run(settings: Settings, start: Start) -> Result<(), RuntimeError> {
     // Listens for the stop signal from here on: as process 1 of a container the program would
     // otherwise miss one that arrives while it starts.
     let stop = tokio::spawn(shutdown::signal());
-    let provider_client = build_provider_client(&settings)?;
+    let provider_clients = ProviderClients::new(&settings)?;
     let pool = connect_database(&settings.database).await?;
     let ready = match start {
         Start::Pod => require_current_schema(&pool).await,
@@ -235,14 +235,33 @@ async fn run(settings: Settings, start: Start) -> Result<(), RuntimeError> {
         },
     };
     let result = match ready {
-        Ok(()) => compose_and_serve(&settings, provider_client, pool.clone(), stop).await,
+        Ok(()) => compose_and_serve(&settings, provider_clients, pool.clone(), stop).await,
         Err(error) => Err(error),
     };
     close_pool(&pool).await;
     result
 }
 
-fn build_provider_client(settings: &Settings) -> Result<reqwest::Client, RuntimeError> {
+/// How providers are reached.
+struct ProviderClients {
+    http: reqwest::Client,
+    /// For a WebSocket: HTTP/1.1 only, because it can't start over HTTP/2.
+    websocket: reqwest::Client,
+}
+
+impl ProviderClients {
+    fn new(settings: &Settings) -> Result<Self, RuntimeError> {
+        let build = |builder: reqwest::ClientBuilder| {
+            builder.build().map_err(|_| RuntimeError::ProviderClient)
+        };
+        Ok(Self {
+            http: build(provider_client(settings))?,
+            websocket: build(provider_client(settings).http1_only())?,
+        })
+    }
+}
+
+fn provider_client(settings: &Settings) -> reqwest::ClientBuilder {
     let maximum_timeout = [
         settings.providers.gemini.tts_timeout,
         settings.providers.gemini.stt_timeout,
@@ -275,8 +294,6 @@ fn build_provider_client(settings: &Settings) -> Result<reqwest::Client, Runtime
         .tcp_keepalive(Duration::from_secs(30))
         .tcp_nodelay(true)
         .user_agent(USER_AGENT)
-        .build()
-        .map_err(|_| RuntimeError::ProviderClient)
 }
 
 async fn connect_database(settings: &DatabaseSettings) -> Result<PgPool, RuntimeError> {
@@ -311,12 +328,12 @@ async fn connect_database(settings: &DatabaseSettings) -> Result<PgPool, Runtime
 #[allow(clippy::too_many_lines)]
 async fn compose_and_serve(
     settings: &Settings,
-    provider_client: reqwest::Client,
+    provider_clients: ProviderClients,
     pool: PgPool,
     stop: JoinHandle<()>,
 ) -> Result<(), RuntimeError> {
     let provider_chains = build_provider_chains(
-        &provider_client,
+        &provider_clients,
         &settings.providers,
         settings.audio.max_input_bytes,
     );
@@ -793,14 +810,15 @@ impl ProviderAvailability {
 }
 
 fn build_provider_chains(
-    client: &reqwest::Client,
+    clients: &ProviderClients,
     settings: &ProviderSettings,
     max_audio_bytes: usize,
 ) -> ProviderChains {
     let availability = ProviderAvailability::from_settings(settings);
+    let client = &clients.http;
     let (gemini_tts, gemini_stt) = build_gemini(client, &settings.gemini, max_audio_bytes);
     let elevenlabs = build_elevenlabs(client, &settings.elevenlabs, max_audio_bytes);
-    let (openai_tts, openai_stt) = build_openai(client, &settings.openai, max_audio_bytes);
+    let (openai_tts, openai_stt) = build_openai(clients, &settings.openai, max_audio_bytes);
     let deepgram = build_deepgram(client, &settings.deepgram);
 
     ProviderChains {
@@ -870,7 +888,7 @@ fn build_elevenlabs(
 }
 
 fn build_openai(
-    client: &reqwest::Client,
+    clients: &ProviderClients,
     settings: &OpenAiSettings,
     max_audio_bytes: usize,
 ) -> (Arc<dyn TextToSpeechProvider>, Arc<dyn SpeechToTextProvider>) {
@@ -879,9 +897,10 @@ fn build_openai(
         .clone()
         .unwrap_or_else(|| secrecy::SecretString::from(String::new()));
     let provider = Arc::new(OpenAiProvider::new(
-        client.clone(),
+        clients.http.clone(),
         api_key.clone(),
         OpenAiConfig {
+            realtime_client: clients.websocket.clone(),
             tts_http: provider_http_config(
                 settings.base_url.clone(),
                 settings.tts_timeout,

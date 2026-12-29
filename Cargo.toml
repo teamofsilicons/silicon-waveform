@@ -68,10 +68,13 @@ tokio = { version = "1.53.1", features = [
   "sync",
   "time",
 ] }
+# Only the WebSocket itself: reqwest opens the connection, with the same TLS as every other one.
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 tokio-util = { version = "0.7.17", features = ["rt"] }
 tower-http = { version = "0.7.0", features = ["sensitive-headers"] }
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }
+unicode-normalization = "0.1.25"
 url = { version = "2.5.7", features = ["serde"] }
 uuid = { version = "1.26.0", features = ["serde", "v4", "v7"] }
 zeroize = { version = "1.8.2", features = ["derive"] }

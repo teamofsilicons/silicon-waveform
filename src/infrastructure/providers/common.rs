@@ -312,14 +312,9 @@ impl ProviderRuntime {
             .await
             .map_err(|error| classify_reqwest_error(&error))
             .map_err(AttemptFailure::new)?;
-        let status = response.status();
-        if !status.is_success() {
+        if !response.status().is_success() {
             let retry_after = retry_after(response.headers());
-            let mut error = classify_status(status);
-            // Error strings can echo text or credentials. Retain only known codes.
-            if let Ok(body) = read_response_body(response, 16 * 1024).await {
-                error.reason = safe_error_reason(&body);
-            }
+            let error = refusal(response).await;
             return Err(AttemptFailure { error, retry_after });
         }
         let headers = response.headers().clone();
@@ -328,6 +323,15 @@ impl ProviderRuntime {
             .map_err(AttemptFailure::new)?;
         Ok(BoundedResponse { headers, body })
     }
+}
+
+/// What an answer that isn't the wanted one means. Error strings can echo text or credentials: only known codes stay.
+pub(crate) async fn refusal(response: reqwest::Response) -> ProviderError {
+    let mut error = classify_status(response.status());
+    if let Ok(body) = read_response_body(response, 16 * 1024).await {
+        error.reason = safe_error_reason(&body);
+    }
+    error
 }
 
 fn retry_delay(base: Duration, retry_after: Option<Duration>) -> Duration {
@@ -376,7 +380,7 @@ fn is_api_version(segment: &str) -> bool {
         && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
-fn classify_reqwest_error(error: &reqwest::Error) -> ProviderError {
+pub(crate) fn classify_reqwest_error(error: &reqwest::Error) -> ProviderError {
     if error.is_timeout() {
         ProviderError::new(ProviderErrorKind::Timeout)
     } else {
@@ -399,7 +403,7 @@ fn classify_status(status: StatusCode) -> ProviderError {
     }
 }
 
-fn safe_error_reason(body: &[u8]) -> Option<&'static str> {
+pub(crate) fn safe_error_reason(body: &[u8]) -> Option<&'static str> {
     let value: serde_json::Value = serde_json::from_slice(body).ok()?;
     [
         "/error/code",

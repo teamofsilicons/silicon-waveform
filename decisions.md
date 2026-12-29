@@ -934,3 +934,21 @@ and its voice in D-021, D-028 and D-031, and what D-022 and D-037 say about keep
 - **Keeping.** Speech and transcripts are sent with `store: false`; without it Google keeps them in the project for 55
   days. Google's own abuse check still keeps them for 55 days, whatever a request says.
 - **Transcripts** stay with `gemini-3.5-transcribe`: Google has announced no end for it.
+
+## 2026-12-29 — Speech by OpenAI over its Realtime API, and only the exact words
+
+**Status:** Accepted. The Carbon chose the current, cheap model. Replaces OpenAI's speech model, address and voice in
+D-021 and in the decision above.
+
+- **Model.** OpenAI switches off `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` on 6 January 2027 and names
+  `gpt-realtime-2.1-mini` as the replacement. It speaks only over a WebSocket. Waveform opens one for each speech and closes
+  it afterwards. Startup refuses the three old names; a request may still name them, and the new model speaks.
+- **Exact words.** It is a conversation model, so a text could be answered or obeyed. The fixed instruction comes before the
+  caller's own, there are no tools, and the transcript of what was spoken is compared with the text. Case, punctuation,
+  white space and the way numbers, symbols and short forms are written don't count. Otherwise one word in twenty may differ,
+  at most two in a row, and never the first or last. More than that, or a speech that isn't completed, is a provider
+  failure: nothing is stored.
+- **Voices.** `ash` for `onyx`: the Carbon heard it beside `cedar` and `echo` and chose it. `shimmer` for `nova` and `echo`
+  for `fable` were chosen by measured pitch, not by ear. The mapping is in the code and not in the database: during an update a copy of the earlier release would refuse profiles with
+  the new names, for every provider.
+- **Speed** ends at 1.5 instead of 4; more is refused with a message that says so.

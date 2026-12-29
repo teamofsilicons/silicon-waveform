@@ -402,7 +402,7 @@ pub struct VoiceProfile {
     pub auditioned: bool,
     /// Gemini prebuilt voice name.
     pub gemini_voice: String,
-    /// `OpenAI` tts-1 voice name.
+    /// `OpenAI` voice name.
     pub openai_voice: String,
     /// `ElevenLabs` voice and delivery parameters.
     pub elevenlabs: ElevenLabsVoice,

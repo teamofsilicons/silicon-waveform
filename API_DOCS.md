@@ -308,9 +308,12 @@ Gemini scene, profile and direction travel beside the text as its speaking style
 about delivery, and short ones work best. Sounds go into the text in angle brackets, such as `<laugh>`, `<sigh>` or
 `<short pause>`; the square brackets of earlier Gemini models may be read aloud. The Gemini model is Waveform's choice:
 `model` is refused there. ElevenLabs stability, similarity and style accept 0–1; speed accepts 0.7–1.2;
-normalization accepts `auto`, `on`, `off`. OpenAI speed accepts 0.25–4. Instructions require `gpt-4o-mini-tts`;
-`tts-1` and `tts-1-hd` reject them. Unknown or mismatched controls fail validation before generation. See the OpenAPI
-document for every bound.
+normalization accepts `auto`, `on`, `off`. OpenAI speed accepts 0.25–1.5; `instructions` describe
+how to speak and can't change the words. OpenAI has one speech model, `gpt-realtime-2.1-mini`: the earlier names `tts-1`,
+`tts-1-hd` and `gpt-4o-mini-tts` are accepted and mean the same, and the voices `onyx`, `nova` and `fable`, which are gone
+there, are spoken by `ash`, `shimmer` and `echo`. That model holds conversations, so Waveform compares what it spoke
+with the text: other words give `provider_failed` with the reason `words_changed`, and nothing is stored. Unknown or
+mismatched controls fail validation before generation. See the OpenAPI document for every bound.
 
 Save a key with `PUT /provider-keys/{provider}` and `{"api_key": "<private-key>"}`: it is encrypted for the account,
 listing returns metadata only, and deleting it returns the account to Waveform's key. For one request, send

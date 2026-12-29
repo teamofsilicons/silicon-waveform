@@ -79,20 +79,20 @@ pub struct ElevenLabsTtsOptions {
     pub apply_text_normalization: Option<String>,
 }
 
-/// OpenAI controls for a selected speech model.
+/// OpenAI controls for one speech.
 #[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct OpenAiTtsOptions {
-    /// Built-in voice supported by the selected model.
+    /// Built-in voice.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice: Option<String>,
-    /// tts-1, tts-1-hd, or gpt-4o-mini-tts.
+    /// gpt-realtime-2.1-mini. The earlier names tts-1, tts-1-hd and gpt-4o-mini-tts mean the same.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
-    /// Vocal performance instructions, requiring gpt-4o-mini-tts explicitly.
+    /// How to speak. It can't change the words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
-    /// Speaking rate, from 0.25 through 4.
+    /// Speaking rate, from 0.25 through 1.5.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speed: Option<f64>,
 }

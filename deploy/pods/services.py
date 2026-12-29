@@ -5,7 +5,8 @@ Accounts (plain http, port 9589) knows any account whose uuid is `U` or `S` and 
 `S7` its Silicon `si:bot-7`. It names another address for its pages, as the real one does. Its signing key is made when it
 starts, so its tokens are worth nothing anywhere else. Briefcase (port 9600) is
 scripts/dev_briefcase_stub.py. The mail service (https, port 9443) keeps what it gets; the certificate that copies have
-to trust for it is written to /certs/ca.pem. The speech provider (port 9700) answers as Gemini does.
+to trust for it is written to /certs/ca.pem. The speech provider (port 9700) answers as Gemini does, and speaks as OpenAI's
+Realtime API does.
 
 What a test asks (Accounts' port):
   GET  /_test/token?uuid=U7       a sign-in token for Waveform (&aud= names another app, &age= makes it old)
@@ -20,6 +21,7 @@ What a test asks (Accounts' port):
 
 import base64
 import collections
+import hashlib
 import json
 import math
 import os
@@ -247,6 +249,50 @@ class Provider(Json):
         else:
             content = {"type": "text", "text": "This is what the recording says."}
         return self.answer(200, {"status": "completed", "steps": [{"type": "model_output", "content": [content]}]})
+
+    def do_GET(self):
+        """OpenAI's Realtime API: one WebSocket, one speech. A text that begins with "Answer:" is answered instead of read."""
+        if self.path != "/v1/realtime?model=gpt-realtime-2.1-mini" or self.headers["upgrade"] != "websocket":
+            return self.answer(404, {"error": {"code": "not_found", "message": "Not a request Waveform may send."}})
+        self.close_connection = True
+        accept = hashlib.sha1((self.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+        self.send_response(101)
+        for name, value in (("upgrade", "websocket"), ("connection", "Upgrade"), ("sec-websocket-accept", base64.b64encode(accept).decode())):
+            self.send_header(name, value)
+        self.end_headers()
+        self.event({"type": "session.created"})
+        asked = self.message()
+        while asked["type"] != "response.create":  # the speed comes first, if there is one
+            asked = self.message()
+        response = asked["response"]
+        text = response["input"][0]["content"][0]["text"]
+        if not (response["instructions"].startswith("Read the supplied text aloud exactly as written.")
+                and response["audio"]["output"]["format"] == {"type": "audio/pcm", "rate": 24000}
+                and text.startswith("<text>\n") and text.endswith("\n</text>")):
+            return self.event({"type": "error", "error": {"type": "invalid_request_error", "message": "Not a request Waveform may send."}})
+        text = text.removeprefix("<text>\n").removesuffix("\n</text>")
+        with lock:
+            provider["spoken"] += 1
+            provider["key"] = self.headers["authorization"].removeprefix("Bearer ")
+            provider["voice"] = response["audio"]["output"]["voice"]
+        time.sleep(slow["provider"])
+        for _ in range(int((re.search(r"(\d+) seconds", text) or [0, 2])[1])):
+            self.event({"type": "response.output_audio.delta", "delta": base64.b64encode(self.second).decode()})
+        self.event({"type": "response.output_audio_transcript.done", "transcript": "Certainly!" if text.startswith("Answer:") else text})
+        self.event({"type": "response.done", "response": {"status": "completed", "status_details": None}})
+        self.rfile.read(1)  # until Waveform says goodbye
+
+    def event(self, body):
+        raw = json.dumps(body).encode()
+        size = bytes([len(raw)]) if len(raw) < 126 else b"\x7e" + struct.pack(">H", len(raw)) if len(raw) < 65536 else b"\x7f" + struct.pack(">Q", len(raw))
+        self.wfile.write(b"\x81" + size + raw)
+
+    def message(self):
+        size = self.rfile.read(2)[1] & 127
+        if size > 125:
+            size = int.from_bytes(self.rfile.read(2 if size == 126 else 8), "big")
+        mask = self.rfile.read(4)
+        return json.loads(bytes(byte ^ mask[n % 4] for n, byte in enumerate(self.rfile.read(size))))
 
     def do_DELETE(self):
         with lock:

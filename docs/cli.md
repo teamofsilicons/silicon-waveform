@@ -193,7 +193,7 @@ provider go in `--provider-options JSON` or `--provider-options-file FILE`:
 - `gemini`: `voice`, `scene`, `audio_profile`, `director_notes`, `sample_context`.
 - `elevenlabs`: `voice_id`, `model_id`, `stability`, `similarity_boost`, `style`, `speed`, `use_speaker_boost`, `seed`,
   `previous_text`, `next_text`, `apply_text_normalization` (`auto`, `on`, `off`).
-- `openai`: `voice`, `model`, `instructions`, `speed` (`instructions` needs `model: "gpt-4o-mini-tts"`).
+- `openai`: `voice`, `instructions`, `speed` (0.25–1.5), `model` (one value, `gpt-realtime-2.1-mini`; earlier names mean the same).
 
 ```sh
 waveform tts 'Welcome home.' --provider gemini \

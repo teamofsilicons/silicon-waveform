@@ -1622,23 +1622,14 @@ async fn personal_keys_reach_tts_and_stt_without_changing_shared_providers()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::infrastructure::providers::{
         OPENAI_STT_MODEL, OPENAI_TTS_MODEL, OpenAiConfig, OpenAiProvider, ProviderHttpConfig,
+        realtime_stand_in::{RealtimeStandIn, reading},
     };
     use wiremock::{
         Mock, MockServer, ResponseTemplate,
         matchers::{method, path},
     };
     let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/v1/audio/speech"))
-        .and(wiremock::matchers::header_exists("authorization"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .insert_header("content-type", "audio/mpeg")
-                .set_body_bytes(include_bytes!("../infrastructure/test-fixture.mp3").to_vec()),
-        )
-        .expect(2)
-        .mount(&server)
-        .await;
+    let realtime = RealtimeStandIn::start(reading(tts_request().text.as_str(), &[&[1, 0]])).await?;
     Mock::given(method("POST"))
         .and(path("/v1/audio/transcriptions"))
         .and(wiremock::matchers::header_exists("authorization"))
@@ -1652,11 +1643,12 @@ async fn personal_keys_reach_tts_and_stt_without_changing_shared_providers()
         reqwest::Client::new(),
         secrecy::SecretString::from(String::new()),
         OpenAiConfig {
-            tts_http: ProviderHttpConfig::new(server.uri().parse()?),
+            realtime_client: reqwest::Client::new(),
+            tts_http: ProviderHttpConfig::new(realtime.origin.parse()?),
             stt_http: ProviderHttpConfig::new(server.uri().parse()?),
             tts_model: OPENAI_TTS_MODEL.to_owned(),
             stt_model: OPENAI_STT_MODEL.to_owned(),
-            voice: "alloy".to_owned(),
+            voice: "ash".to_owned(),
         },
     ));
     for (operation, request_override) in
@@ -1715,21 +1707,15 @@ async fn personal_keys_reach_tts_and_stt_without_changing_shared_providers()
         .received_requests()
         .await
         .ok_or("requests unavailable")?;
-    assert_eq!(received.len(), 4);
-    for (index, request) in received.iter().enumerate() {
-        assert_eq!(
-            request
-                .headers
-                .get("authorization")
-                .ok_or("missing auth")?
-                .to_str()?,
-            if index < 2 {
-                "Bearer personal-key"
-            } else {
-                "Bearer request-only-key"
-            }
-        );
-    }
+    let written = received
+        .iter()
+        .filter_map(|request| request.headers.get("authorization")?.to_str().ok())
+        .collect::<Vec<_>>();
+    let keys = ["Bearer personal-key", "Bearer request-only-key"];
+    assert_eq!(written, keys);
+    let spoken = realtime.asked();
+    let spoken = spoken.iter().map(|asked| asked.authorization.as_str());
+    assert_eq!(spoken.collect::<Vec<_>>(), keys);
     Ok(())
 }
 
