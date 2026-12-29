@@ -1,9 +1,10 @@
 # Voice profiles
 
 Waveform profiles give each account one voice choice across its fallback chain.
-The catalog contains 30 profiles based on Gemini's named voices. The initial
-default is `kore`. Profile IDs are lowercase slugs; display names retain the
-provider's capitalization.
+The catalog contains 30 profiles based on Gemini's named voices. The
+default is `algieba`, a man's medium-deep voice (`kore` until December 2026).
+Profile IDs are lowercase slugs; display names retain the provider's
+capitalization.
 
 ## Usage
 
@@ -47,9 +48,9 @@ request. Failed attempts may resolve the current mapping when retried.
 
 ## Account defaults
 
-Every account starts with Waveform's default profile, which lives in the database (`waveform_provider_defaults`), not
-in code. Waveform saves it as the account's preference the first time the account uses Waveform; signing in again
-never overwrites a saved choice, and an account that had a choice before Silicon Accounts keeps it once its data is
+An account that chose no voice follows Waveform's default profile, which lives in the database
+(`waveform_provider_defaults`), not in code: when the default changes, such an account changes with it. A saved choice is
+never overwritten by signing in again, and an account that had a choice before Silicon Accounts keeps it once its data is
 linked. A Carbon can read and change the default of a Silicon it looks after with
 `PATCH /api/v1/preferences?account=si:…` (`waveform preferences --account si:… --voice-profile …`).
 
@@ -73,6 +74,11 @@ voice migration page:
 | Narration | Elara | `WQP7cQUF5aAS6Axh5yaa` | 0.7 | 0 | 1 |
 | Upbeat | Elowen | `dvbL7qkNGZY1IqPGZAjM` | 0.4 | 0.2 | 1.05 |
 
+The default profile keeps the same kind of voice when another provider speaks: Darian at ElevenLabs ("Warm Grounded
+Storyteller") and `onyx` at OpenAI. They were chosen from the providers' descriptions, and Gemini's and OpenAI's also by
+measuring the pitch of recordings, but not by ear. `WAVEFORM_GEMINI_TTS_VOICE`, `WAVEFORM_ELEVENLABS_VOICE_ID` and `WAVEFORM_OPENAI_TTS_VOICE`
+default to the same three.
+
 Initial similarity boost is 0.75 and speaker boost is true. Similarity boost
 preserves the chosen ElevenLabs voice; it does not match an arbitrary Gemini or
 OpenAI voice. The active API key must have access to the mapped library voice.
@@ -86,9 +92,9 @@ invalid identifiers, and settings outside the provider's numeric limits. Set
 `auditioned` to true only after reviewing the mapping. There is no catalog editing
 API; Carbons and Silicons choose among the available profiles.
 
-Sources checked on 2026-09-08:
+Sources checked on 2026-12-29:
 
-- [Gemini voice catalog](https://ai.google.dev/gemini-api/docs/speech-generation)
+- [Gemini voice catalog](https://aistudio.google.com/docs/speech-generation)
 - [OpenAI tts-1 voice support](https://developers.openai.com/api/docs/guides/text-to-speech)
 - [ElevenLabs replacement voices](https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices)
 - [ElevenLabs speech request](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)
@@ -97,5 +103,8 @@ Sources checked on 2026-09-08:
 ## Rollout
 
 The catalog arrived with migration `0009_voice_profiles.sql`, which startup applies; existing accounts were given the
-default profile and existing speech requests stayed valid. A new profile or mapping is a database change: no client or
-website release is needed for it to appear.
+default profile and existing speech requests stayed valid. Migration `0022_default_voice.sql` made `algieba` the
+default. Until then the default was copied into every account's settings, so a saved `kore` didn't tell whether anybody
+chose it: those accounts follow the default now, and whoever wants Kore chooses it again.
+
+A new profile or mapping is a database change: no client or website release is needed for it to appear.

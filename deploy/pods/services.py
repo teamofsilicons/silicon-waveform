@@ -231,19 +231,22 @@ class Provider(Json):
                 provider["files"].append(name)
             return self.answer(200, {"file": {"name": name, "uri": f"http://provider.localhost:9700/v1beta/{name}",
                                               "mimeType": self.headers["content-type"], "state": "ACTIVE"}})
-        asked = json.loads(raw)["input"]
-        speaks = isinstance(asked, str)
+        body = json.loads(raw)
+        asked = body["input"][0]
+        speaks = asked["type"] == "user_input"
+        if body.get("store") is not False or (speaks and body["response_format"].get("mime_type") != "audio/l16"):
+            return self.answer(400, {"error": {"code": "invalid_request", "message": "Not a request Waveform may send."}})
         with lock:
             provider["spoken" if speaks else "written"] += 1
             provider["key"] = self.headers["x-goog-api-key"]
         time.sleep(slow["provider"])
         if speaks:
-            seconds = int((re.search(r"(\d+) seconds", asked) or [0, 2])[1])
+            seconds = int((re.search(r"(\d+) seconds", asked["content"][0]["text"]) or [0, 2])[1])
             content = {"type": "audio", "mime_type": "audio/l16", "sample_rate": 24000, "channels": 1,
                        "data": base64.b64encode(self.second * seconds).decode()}
         else:
             content = {"type": "text", "text": "This is what the recording says."}
-        return self.answer(200, {"status": "completed", "steps": [{"content": [content]}]})
+        return self.answer(200, {"status": "completed", "steps": [{"type": "model_output", "content": [content]}]})
 
     def do_DELETE(self):
         with lock:

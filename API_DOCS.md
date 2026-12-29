@@ -79,7 +79,9 @@ reach Briefcase with), `storage_not_authorized`, `briefcase_refused`, `briefcase
 
 Text must contain at least one non-whitespace character and is limited to 4,096 Unicode scalar values while the API
 is synchronous. `lang` must be a valid BCP 47 tag; it is sent only to Gemini (ElevenLabs and OpenAI infer the language
-from the text) and never changes the response schema.
+from the text) and never changes the response schema. Google doesn't list `fi`, `kok`, `la`, `lb`, `lt`, `mg`, `my`,
+`sd`, `sl`, `sq`, `sv`, `sw`, `th`, `uk` and `ur` for Waveform's Gemini model: they stay accepted, but no hint is sent
+and Google promises no quality for them.
 
 ### `GET /audio/{request_id}`
 
@@ -302,8 +304,10 @@ settings inherit the chosen voice profile.
 | ElevenLabs | `voice_id`, `model_id`, `stability`, `similarity_boost`, `style`, `speed`, `use_speaker_boost`, `seed`, `previous_text`, `next_text`, `apply_text_normalization` |
 | OpenAI | `voice`, `model`, `instructions`, `speed` |
 
-Gemini scene, profile and direction become labeled prompt sections before the transcript; they are guidance, not
-guarantees about delivery. ElevenLabs stability, similarity and style accept 0–1; speed accepts 0.7–1.2;
+Gemini scene, profile and direction travel beside the text as its speaking style; they are guidance, not guarantees
+about delivery, and short ones work best. Sounds go into the text in angle brackets, such as `<laugh>`, `<sigh>` or
+`<short pause>`; the square brackets of earlier Gemini models may be read aloud. The Gemini model is Waveform's choice:
+`model` is refused there. ElevenLabs stability, similarity and style accept 0–1; speed accepts 0.7–1.2;
 normalization accepts `auto`, `on`, `off`. OpenAI speed accepts 0.25–4. Instructions require `gpt-4o-mini-tts`;
 `tts-1` and `tts-1-hd` reject them. Unknown or mismatched controls fail validation before generation. See the OpenAPI
 document for every bound.
@@ -320,6 +324,6 @@ fields but returns prerecorded profile audio or a fixed transcript, so saved or 
 provider there.
 
 Provider documentation verified for these mappings:
-- [Gemini speech generation](https://ai.google.dev/gemini-api/docs/speech-generation)
+- [Gemini speech generation](https://aistudio.google.com/docs/speech-generation)
 - [ElevenLabs speech endpoint](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)
 - [OpenAI speech endpoint](https://developers.openai.com/api/reference/resources/audio/subresources/speech/methods/create)

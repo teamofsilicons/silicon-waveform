@@ -263,10 +263,10 @@
     "id": "algieba",
     "name": "Algieba",
     "description": "Smooth",
-    "revision": 1,
+    "revision": 2,
     "auditioned": false,
     "gemini_voice": "Algieba",
-    "openai_voice": "fable",
+    "openai_voice": "onyx",
     "elevenlabs": {
       "voice_id": "gOupLcAkjEnguROwi4oS",
       "model_id": "eleven_multilingual_v2",

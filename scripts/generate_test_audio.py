@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL = 'gemini-3.1-flash-tts-preview'
+MODEL = 'gemini-3.8-flash-lite-tts'
 
 
 def request_json(url, body, headers):
@@ -32,7 +32,7 @@ def request_json(url, body, headers):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--voice', action='append', help='Profile slug; repeat or use all. Defaults to kore.')
+    parser.add_argument('--voice', action='append', help='Profile slug; repeat or use all. Defaults to algieba.')
     parser.add_argument('--output', type=Path, default=ROOT/'src/infrastructure/test-audio')
     parser.add_argument('--verify', action='store_true', help='Transcribe generated audio with Deepgram for content QA')
     args = parser.parse_args()
@@ -42,7 +42,7 @@ def main():
     source = (ROOT/'src/infrastructure/testing.rs').read_text()
     text = re.search(r'pub const TEST_TTS_TEXT: &str = "(.*?)";', source).group(1)
     profiles = json.loads((ROOT/'src/domain/voice_profiles.json').read_text())
-    wanted = set(args.voice or ['kore'])
+    wanted = set(args.voice or ['algieba'])
     if wanted != {'all'} and wanted - {p['id'] for p in profiles}:
         parser.error('Unknown voice profile')
     args.output.mkdir(parents=True, exist_ok=True)
@@ -61,7 +61,9 @@ def main():
             print(f'{slug}: already generated', flush=True)
             continue
         response = request_json('https://generativelanguage.googleapis.com/v1beta/interactions',
-            json.dumps({'model':MODEL, 'input':text, 'response_format':{'type':'audio'},
+            json.dumps({'model':MODEL, 'store':False,
+                'input':[{'type':'user_input','content':[{'type':'text','text':text}]}],
+                'response_format':{'type':'audio','mime_type':'audio/l16','sample_rate':24000},
                 'generation_config':{'speech_config':[{'voice':profile['gemini_voice']}]}}).encode(),
             {'x-goog-api-key':keys['GEMINI_API_KEY'],'Content-Type':'application/json'})
         if response.get('status') != 'completed':

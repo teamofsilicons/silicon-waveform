@@ -1938,6 +1938,72 @@ async fn count(pool: &PgPool, sql: &str) -> Result<i64, Box<dyn std::error::Erro
         .await?)
 }
 
+/// Migration 22 makes Algieba the default voice, and accounts that chose nothing follow the default.
+#[tokio::test]
+#[ignore = "requires WAVEFORM_TEST_DATABASE_URL"]
+async fn the_new_default_voice_reaches_every_account_that_kept_the_old_one() -> TestResult {
+    let (pool, schema) = database_with(Some(21)).await?;
+    let (kept, chose) = (Uuid::now_v7(), Uuid::now_v7());
+    for (key, voice) in [(kept, "kore"), (chose, "puck")] {
+        sqlx::query("INSERT INTO waveform_account_preferences(plane_id, org_id, actor_id, voice_profile, tts_order) VALUES($1,'@',$2,$3,'[\"openai\"]')")
+            .bind(Uuid::nil()).bind(key).bind(voice).execute(&pool).await?;
+    }
+    sqlx::migrate!().run(&pool).await?;
+    let harness = Harness::over(pool.clone(), schema, "").await?;
+    let speaks = async |key: Uuid, requested: Option<&'static str>| {
+        let actor = crate::domain::auth::AuthorizedActor {
+            actor: crate::domain::identity::Actor::new(
+                crate::domain::identity::ActorKind::Carbon,
+                crate::domain::identity::ActorId::new(key).map_err(|error| error.to_string())?,
+            ),
+            account: crate::domain::identity::AccountRef {
+                uuid: "B0b".parse().map_err(|_| "uuid")?,
+                id: "c:bob".to_owned(),
+            },
+            originating_application: None,
+            expires_at: None,
+            scopes: Vec::new(),
+            token_family: None,
+        };
+        crate::application::ports::VoiceProfileStore::resolve(
+            harness.state.as_ref(),
+            &actor,
+            requested,
+        )
+        .await
+        .map_err(|error| error.to_string())
+    };
+    let voice = speaks(kept, None).await?;
+    assert_eq!(voice.id, "algieba");
+    assert_eq!(
+        (voice.gemini_voice.as_str(), voice.openai_voice.as_str()),
+        ("Algieba", "onyx")
+    );
+    assert_eq!(voice.elevenlabs.voice_id, "gOupLcAkjEnguROwi4oS");
+    assert_eq!(voice.revision, 2);
+    assert_eq!(speaks(kept, Some("kore")).await?.id, "kore");
+    assert_eq!(speaks(chose, None).await?.id, "puck");
+    assert_eq!(speaks(Uuid::now_v7(), None).await?.id, "algieba");
+    let orders = "SELECT count(*) FROM waveform_account_preferences WHERE tts_order IS NOT NULL";
+    assert_eq!(count(&pool, orders).await?, 2, "the other settings stay");
+
+    // Nobody gets a copy of the default, and who wants the old voice can choose it.
+    let bob = bearer(&harness.token(BOB));
+    let headers = [("authorization", bob.as_str())];
+    let route = "/api/v1/preferences";
+    let (_, seen) = send(&harness.app, "GET", route, &headers, None).await?;
+    assert_eq!(seen["voice_profile"], "algieba");
+    assert_eq!(seen["defaults"]["voice_profile"], "algieba");
+    let copies =
+        "SELECT count(*) FROM waveform_account_preferences WHERE voice_profile = 'algieba'";
+    assert_eq!(count(&pool, copies).await?, 0);
+    let kore = Some(json!({"voice_profile": "kore"}));
+    send(&harness.app, "PATCH", route, &headers, kore).await?;
+    let (_, seen) = send(&harness.app, "GET", route, &headers, None).await?;
+    assert_eq!(seen["voice_profile"], "kore");
+    harness.finish().await
+}
+
 #[tokio::test]
 #[ignore = "requires WAVEFORM_TEST_DATABASE_URL"]
 async fn iam_era_data_upgrades_and_links_to_accounts_without_loss() -> TestResult {

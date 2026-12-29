@@ -917,3 +917,20 @@ stays (no destructive migration). `waveform telemetry` and `waveform config tele
 change nothing, and the client's telemetry API remains as deprecated no-ops, so older scripts and callers keep
 working. The client and the service ask Silicon Accounts to record nothing for their calls. Where D-016, D-033 and
 D-047 say "telemetry" they mean the service's own structured logs on its host, which stay.
+
+## 2026-12-29 — Speech by Gemini 3.8 Flash-Lite, a man's voice by default, and nothing kept in the Google project
+
+**Status:** Accepted. The Carbon chose the model and the kind of voice. Replaces the speech model, its prompt sections
+and its voice in D-021, D-028 and D-031, and what D-022 and D-037 say about keeping at Google.
+
+- **Model.** `gemini-3.8-flash-lite-tts` replaces `gemini-3.1-flash-tts-preview`, which Google switches off on
+  30 January 2027 at the earliest. The new model wants another request: the text is only what is spoken, and directions
+  go beside it as a style. Waveform speaks this one form, so it refuses to start with an older model in
+  `WAVEFORM_GEMINI_TTS_MODEL`. A caller could never choose the Gemini model; `model` there stays a `400`.
+- **Languages.** All 78 hints stay accepted. For the 15 that Google doesn't list for this model no hint is sent.
+- **Voice.** The default profile is `algieba` instead of `kore`, with matching voices at ElevenLabs and OpenAI, chosen
+  from descriptions and measured pitch, not by ear. Accounts no longer get a copy of the default. A saved `kore` can't be
+  told apart from such a copy, so these accounts follow the default again.
+- **Keeping.** Speech and transcripts are sent with `store: false`; without it Google keeps them in the project for 55
+  days. Google's own abuse check still keeps them for 55 days, whatever a request says.
+- **Transcripts** stay with `gemini-3.5-transcribe`: Google has announced no end for it.

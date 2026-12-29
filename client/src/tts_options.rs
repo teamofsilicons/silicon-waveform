@@ -19,7 +19,7 @@ pub struct TtsProviderOptions {
     pub openai: Option<OpenAiTtsOptions>,
 }
 
-/// Gemini instructions become labeled prompt sections before the transcript.
+/// Gemini instructions travel beside the text as its speaking style and are never read aloud.
 #[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct GeminiTtsOptions {

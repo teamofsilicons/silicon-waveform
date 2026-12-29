@@ -5,8 +5,9 @@ name: Backend
 # The shared deploy workflow builds and tests first, then deploys only when SILICON_DEPLOYS is on.
 on:
   pull_request:
+    branches: [staging]
   push:
-    branches: [main]
+    branches: [main, staging]
 permissions:
   contents: read
 concurrency: # a new push to a pull request stops its older run; on main every push is tested to the end
@@ -37,7 +38,7 @@ jobs:
   rust:
     name: Rust tests and lint
     needs: changed
-    if: needs.changed.outputs.backend == 'true'
+    if: needs.changed.outputs.backend == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/staging')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     services:
@@ -80,7 +81,7 @@ jobs:
   image:
     name: Image
     needs: changed
-    if: needs.changed.outputs.backend == 'true'
+    if: needs.changed.outputs.backend == 'true' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/staging')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -99,6 +100,7 @@ jobs:
   copies:
     name: Backend tests against the image
     needs: image
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/staging'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -153,15 +155,15 @@ jobs:
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
   deploy:
     name: Deploy
-    needs: [changed, rust, image, copies]
-    if: ${{ needs.changed.outputs.backend == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: changed
+    if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main') }}
     concurrency:
       group: backend-deploy
       cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
-      statuses: read
+      statuses: write
     uses: teamofsilicons/silicon-infrastructure/.github/workflows/deploy.yml@main
     secrets:
       aws_account: ${{ secrets.SILICON_AWS_ACCOUNT }}
