@@ -37,11 +37,15 @@ fn parse_profile(value: Value) -> Result<crate::domain::voice::VoiceProfile, Con
             "A stored voice profile mapping is invalid.",
         )
     };
-    let profile: crate::domain::voice::VoiceProfile =
+    let mut profile: crate::domain::voice::VoiceProfile =
         serde_json::from_value(value).map_err(|_| invalid())?;
     if !profile.is_valid() {
         return Err(invalid());
     }
+    // Changed here and not in the database: a copy of an earlier release, which may still run beside this one, would
+    // refuse a profile with one of the newer voices, whatever provider speaks.
+    profile.openai_voice =
+        crate::domain::voice::openai_realtime_voice(&profile.openai_voice).to_owned();
     Ok(profile)
 }
 

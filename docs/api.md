@@ -123,8 +123,11 @@ Gemini controls are `voice`, `scene`, `audio_profile`, `director_notes` and `sam
 read aloud; short ones work best. Sounds go into the text in angle brackets, such as `<laugh>` or `<short pause>`: the
 square brackets of earlier Gemini models may be read aloud. ElevenLabs controls are
 `voice_id`, `model_id`, `stability`, `similarity_boost`, `style`, `speed`, `use_speaker_boost`, `seed`,
-`previous_text`, `next_text` and `apply_text_normalization`. OpenAI controls are `voice`, `model`, `instructions` and
-`speed`; `instructions` requires `gpt-4o-mini-tts`. Unknown fields, controls for another provider, and controls
+`previous_text`, `next_text` and `apply_text_normalization`. OpenAI controls are `voice`, `instructions` (how to speak;
+they can't change the words), `speed` (0.25–1.5) and `model`, which has one value, `gpt-realtime-2.1-mini`: the earlier
+names `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` are accepted and mean the same. The voices `onyx`, `nova` and `fable` are
+gone at OpenAI; `ash`, `shimmer` and `echo` speak instead. If OpenAI speaks other words than the text, the request fails
+with the reason `words_changed` and nothing is stored. Unknown fields, controls for another provider, and controls
 combined with automatic fallback are refused. Omitted controls use the selected voice profile's defaults.
 
 `provider_keys` (TTS and STT) is a map such as `{"gemini":"<key>"}`. A request key overrides the account's saved key

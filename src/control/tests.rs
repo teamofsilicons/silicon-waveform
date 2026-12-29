@@ -1977,7 +1977,7 @@ async fn the_new_default_voice_reaches_every_account_that_kept_the_old_one() -> 
     assert_eq!(voice.id, "algieba");
     assert_eq!(
         (voice.gemini_voice.as_str(), voice.openai_voice.as_str()),
-        ("Algieba", "onyx")
+        ("Algieba", "ash")
     );
     assert_eq!(voice.elevenlabs.voice_id, "gOupLcAkjEnguROwi4oS");
     assert_eq!(voice.revision, 2);

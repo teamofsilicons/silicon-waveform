@@ -188,6 +188,9 @@ impl ProviderError {
             Some("content_blocked") => {
                 "The provider blocked this content under its content policy."
             }
+            Some("words_changed") => {
+                "The provider didn't speak exactly the given text, so the speech was discarded. Try again or select another provider."
+            }
             Some("missing_permissions") => {
                 "The provider API key does not have the required permissions."
             }

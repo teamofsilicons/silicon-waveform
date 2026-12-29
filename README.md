@@ -74,7 +74,7 @@ TTS (only the first selected provider runs unless `auto_fallback: true`):
 
 1. Gemini `gemini-3.8-flash-lite-tts`
 2. ElevenLabs `eleven_multilingual_v2`
-3. OpenAI `tts-1`
+3. OpenAI `gpt-realtime-2.1-mini`
 
 STT:
 
