@@ -1648,7 +1648,7 @@ async fn personal_keys_reach_tts_and_stt_without_changing_shared_providers()
             stt_http: ProviderHttpConfig::new(server.uri().parse()?),
             tts_model: OPENAI_TTS_MODEL.to_owned(),
             stt_model: OPENAI_STT_MODEL.to_owned(),
-            voice: "cedar".to_owned(),
+            voice: "ash".to_owned(),
         },
     ));
     for (operation, request_override) in
